@@ -8,7 +8,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const firebaseConfig = {
-  apiKey: "AIzaSyCDBRZKkcrlvHp5Hkf9zautKWVc_pZuG-U",
+  apiKey: "AIzaSyCDBRzKkcrlvHp5Hkf9zautKWVc_pZuG-U",
   authDomain: "healthcareecommerce.firebaseapp.com",
   projectId: "healthcareecommerce",
   storageBucket: "healthcareecommerce.firebasestorage.app",

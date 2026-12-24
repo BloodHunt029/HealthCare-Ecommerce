@@ -2,7 +2,7 @@ import { initializeApp } from 'firebase/app';
 import { getFirestore, doc, getDoc, collection, getDocs } from 'firebase/firestore';
 
 const firebaseConfig = {
-  apiKey: "AIzaSyCDBRZKkcrlvHp5Hkf9zautKWVc_pZuG-U",
+  apiKey: "AIzaSyCDBRzKkcrlvHp5Hkf9zautKWVc_pZuG-U",
   authDomain: "healthcareecommerce.firebaseapp.com",
   projectId: "healthcareecommerce",
   storageBucket: "healthcareecommerce.firebasestorage.app",

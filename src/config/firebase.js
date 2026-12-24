@@ -10,7 +10,7 @@ import {
 
 // Firebase configuration using environment variables with actual project fallbacks
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || "AIzaSyCDBRZKkcrlvHp5Hkf9zautKWVc_pZuG-U",
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || "AIzaSyCDBRzKkcrlvHp5Hkf9zautKWVc_pZuG-U",
   authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || "healthcareecommerce.firebaseapp.com",
   projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || "healthcareecommerce",
   storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || "healthcareecommerce.firebasestorage.app",
