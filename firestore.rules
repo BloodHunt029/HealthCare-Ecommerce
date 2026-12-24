@@ -1,0 +1,143 @@
+rules_version = '2';
+
+// Firestore security rules for the healthcare storefront + admin panel.
+//
+// Who is staff: a document at healthcare_staff/{lowercase email} with
+//   { email, role, status: 'approved' }
+// The signed-in user's email must be verified (Google sign-in is verified automatically).
+//
+// Bootstrap the first Super Admin by hand in the Firebase console (see README / setup notes):
+//   healthcare_staff/<your-email>  ->  { email: "<your-email>", role: "Super Admin", status: "approved" }
+//
+// Deploy:  firebase deploy --only firestore:rules
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- helpers ----------
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function verifiedEmail() {
+      return signedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true;
+    }
+
+    function myEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function staffPath() {
+      return /databases/$(database)/documents/healthcare_staff/$(myEmail());
+    }
+
+    function isStaff() {
+      return verifiedEmail()
+        && exists(staffPath())
+        && get(staffPath()).data.status == 'approved';
+    }
+
+    function hasRole(roles) {
+      return isStaff() && get(staffPath()).data.role in roles;
+    }
+
+    function isSuperAdmin() {
+      return hasRole(['Super Admin']);
+    }
+
+    // Who may write each shared store document (Super Admin may write all of them)
+    function canWriteStoreKey(key) {
+      return isSuperAdmin()
+        || (key == 'aeon_products' && hasRole(['Store/Catalog Manager']))
+        || (key in ['aeon_orders', 'aeon_customers', 'aeon_leads'] && hasRole(['Order/Support Agent']))
+        || (key == 'aeon_discounts' && hasRole(['Marketing Manager']))
+        || (key in ['aeon_faqs', 'aeon_blogs', 'aeon_layout'] && hasRole(['Store/Catalog Manager', 'Content Editor']));
+    }
+
+    function isValidNewLead(leadId) {
+      let l = request.resource.data;
+      return l.id == leadId
+        && l.status == 'new'
+        && l.name is string && l.name.size() > 0 && l.name.size() <= 200
+        && l.phone is string && l.phone.size() > 0 && l.phone.size() <= 30
+        && l.keys().hasOnly(['id', 'name', 'phone', 'pincode', 'need', 'date', 'status']);
+    }
+
+    // ---------- shared store documents ----------
+    match /healthcare_store/{key} {
+      // Catalog, content, layout and public settings are readable by everyone.
+      // Orders, customers and leads are staff-only.
+      allow read: if key in ['aeon_products', 'aeon_discounts', 'aeon_faqs', 'aeon_blogs', 'aeon_settings', 'aeon_layout']
+                  || isStaff();
+      allow write: if canWriteStoreKey(key);
+    }
+
+    // ---------- products (one document per product) ----------
+    match /healthcare_products/{productId} {
+      allow read: if true;
+      allow write: if hasRole(['Super Admin', 'Store/Catalog Manager']);
+    }
+
+    // ---------- orders (one document per order) ----------
+    // Storefront orders are created only by the placeOrder Cloud Function (Admin SDK, which
+    // bypasses these rules) after it reprices the cart. Browsers cannot create orders directly.
+    // A signed-in customer may read their own orders (customerUid is set by the server).
+    match /healthcare_orders/{orderId} {
+      allow read: if isStaff()
+                  || (signedIn() && resource.data.customerUid == request.auth.uid);
+      allow create: if hasRole(['Super Admin', 'Order/Support Agent']); // manual orders from the admin panel
+      allow update: if hasRole(['Super Admin', 'Order/Support Agent']);
+      allow delete: if isSuperAdmin();
+    }
+
+    // ---------- callback / service leads ----------
+    match /healthcare_leads/{leadId} {
+      allow read: if isStaff();
+      allow create: if isValidNewLead(leadId);
+      allow update, delete: if hasRole(['Super Admin', 'Order/Support Agent']);
+    }
+
+    // ---------- customer accounts: each customer reads and writes only their own profile ----------
+    function isValidCustomerProfile() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['name', 'email', 'phone', 'addresses', 'wishlist', 'createdAt', 'updatedAt'])
+        && (!('name' in d) || (d.name is string && d.name.size() <= 100))
+        && (!('email' in d) || (d.email is string && d.email.size() <= 200))
+        && (!('phone' in d) || (d.phone is string && d.phone.size() <= 20))
+        && (!('addresses' in d) || (d.addresses is list && d.addresses.size() <= 10))
+        && (!('wishlist' in d) || (d.wishlist is list && d.wishlist.size() <= 200));
+    }
+
+    match /healthcare_customers/{uid} {
+      allow read: if (signedIn() && request.auth.uid == uid) || isStaff();
+      allow create, update: if signedIn() && request.auth.uid == uid && isValidCustomerProfile();
+      allow delete: if signedIn() && request.auth.uid == uid;
+    }
+
+    // ---------- private settings (payment / SMS secrets) ----------
+    match /healthcare_private/{docId} {
+      allow read, write: if isSuperAdmin();
+    }
+
+    // ---------- staff accounts & access requests ----------
+    match /healthcare_staff/{email} {
+      // A user may read their own record (to learn their role); Super Admins read all.
+      allow read: if isSuperAdmin() || (verifiedEmail() && email == myEmail());
+
+      // A verified user may file an access request for themselves only, as 'pending'.
+      allow create: if isSuperAdmin()
+                    || (verifiedEmail()
+                        && email == myEmail()
+                        && request.resource.data.email == myEmail()
+                        && request.resource.data.status == 'pending'
+                        && request.resource.data.keys().hasOnly(['email', 'status', 'requestedAt']));
+
+      // Only Super Admins approve, change roles or revoke.
+      allow update, delete: if isSuperAdmin();
+    }
+
+    // healthcare_counters (order and invoice numbers) is written only by Cloud Functions.
+    // Everything else is denied by default.
+  }
+}

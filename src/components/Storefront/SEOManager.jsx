@@ -1,12 +1,13 @@
 import React, { useEffect, useState, useContext } from 'react';
 import { AppContext } from '../../context/AppContext';
+import { productSlug, collectionSlug, LEGAL_PAGES } from '../../routing';
 
-export default function SEOManager({ activeTab, selectedProductId }) {
+export default function SEOManager({ activeTab, selectedProductId, legalPage }) {
   const { products, layout, storeSettings } = useContext(AppContext);
   const [currentCategory, setCurrentCategory] = useState('All');
 
   const siteName = storeSettings?.storeName || layout?.logoText || 'Store';
-  const siteDomain = storeSettings?.domain || 'store.com';
+  const siteDomain = storeSettings?.domain || 'health-care-ecommerce.vercel.app';
   const baseOrigin = `https://${siteDomain}`;
 
   // Listen for category selection events from Navbar, Home, or Catalog
@@ -17,7 +18,11 @@ export default function SEOManager({ activeTab, selectedProductId }) {
       }
     };
     window.addEventListener('selectCategory', handleSelectCategory);
-    return () => window.removeEventListener('selectCategory', handleSelectCategory);
+    window.addEventListener('catalogCategoryChanged', handleSelectCategory);
+    return () => {
+      window.removeEventListener('selectCategory', handleSelectCategory);
+      window.removeEventListener('catalogCategoryChanged', handleSelectCategory);
+    };
   }, []);
 
   // Reset category when leaving catalog page
@@ -27,7 +32,7 @@ export default function SEOManager({ activeTab, selectedProductId }) {
     }
   }, [activeTab]);
 
-  const selectedProduct = selectedProductId ? products.find(p => p.id === selectedProductId) : null;
+  const selectedProduct = activeTab === 'catalog' && selectedProductId ? products.find(p => p.id === selectedProductId) : null;
 
   useEffect(() => {
     let title = `${siteName} - Home Care & Medical Equipment`;
@@ -46,7 +51,7 @@ export default function SEOManager({ activeTab, selectedProductId }) {
       description = p.seo?.description || p.description?.substring(0, 160) || `Buy ${p.title} online at best price from ${siteName}.`;
       ogImage = p.image;
       ogType = 'og:product';
-      canonicalUrl = `${baseOrigin}/products/${p.seo?.slug || p.id}`;
+      canonicalUrl = `${baseOrigin}/products/${encodeURIComponent(productSlug(p))}`;
 
       // Google JSON-LD Product Schema
       productSchema = {
@@ -79,7 +84,7 @@ export default function SEOManager({ activeTab, selectedProductId }) {
     } else if (activeTab === 'catalog') {
       // ================= 2. COLLECTION / CATALOG PAGE SEO =================
       const collectionItem = layout.collectionsList?.find(c => c.name.toLowerCase() === currentCategory.toLowerCase());
-      const customSlug = collectionItem?.slug || currentCategory.toLowerCase().replace(/ /g, '-').replace(/[^\w-]/g, '');
+      const customSlug = collectionSlug(currentCategory, layout);
 
       if (currentCategory && currentCategory !== 'All') {
         title = collectionItem?.metaTitle ? collectionItem.metaTitle : `${currentCategory} Collection | ${siteName}`;
@@ -91,7 +96,7 @@ export default function SEOManager({ activeTab, selectedProductId }) {
       } else {
         title = `Full Catalog & Medical Equipment | ${siteName}`;
         description = `Browse hospital beds, wheelchairs, patient monitors, oxygen concentrators, and clinical consumables at ${siteName}.`;
-        canonicalUrl = `${baseOrigin}/catalog`;
+        canonicalUrl = `${baseOrigin}/collections/all`;
       }
 
       // Filter products belonging to current collection
@@ -112,7 +117,7 @@ export default function SEOManager({ activeTab, selectedProductId }) {
           'itemListElement': categoryProducts.map((p, index) => ({
             '@type': 'ListItem',
             'position': index + 1,
-            'url': `${baseOrigin}/products/${p.seo?.slug || p.id}`,
+            'url': `${baseOrigin}/products/${encodeURIComponent(productSlug(p))}`,
             'name': p.title,
             'image': p.image,
             'offers': {
@@ -137,6 +142,28 @@ export default function SEOManager({ activeTab, selectedProductId }) {
           description = `Read expert caregiver guides, senior health tips, and buying guides from ${siteName}.`;
           canonicalUrl = `${baseOrigin}/blog`;
           break;
+        case 'faq':
+          title = `Help & FAQs | ${siteName}`;
+          description = `Answers to common questions about orders, delivery, returns and equipment from ${siteName}.`;
+          canonicalUrl = `${baseOrigin}/faq`;
+          break;
+        case 'track':
+          title = `Track Your Order | ${siteName}`;
+          description = `Check the delivery status of your ${siteName} order.`;
+          canonicalUrl = `${baseOrigin}/track`;
+          break;
+        case 'checkout':
+          title = `Checkout | ${siteName}`;
+          canonicalUrl = `${baseOrigin}/checkout`;
+          break;
+        case 'legal':
+          title = `${LEGAL_PAGES[legalPage] || 'Policies'} | ${siteName}`;
+          description = `${LEGAL_PAGES[legalPage] || 'Store policies'} for ${siteName}.`;
+          canonicalUrl = `${baseOrigin}/pages/${legalPage || ''}`;
+          break;
+        case 'notfound':
+          title = `Page not found | ${siteName}`;
+          break;
         case 'userPortal':
           title = `My Account & Orders | ${siteName}`;
           description = `Manage your ${siteName} account, track live orders, and check invoices.`;
@@ -151,6 +178,16 @@ export default function SEOManager({ activeTab, selectedProductId }) {
 
     // 1. Update document title
     document.title = title;
+
+    // Private and error pages should not appear in search results
+    const noIndex = ['userPortal', 'checkout', 'track', 'notfound'].includes(activeTab);
+    let robotsMeta = document.querySelector('meta[name="robots"]');
+    if (!robotsMeta) {
+      robotsMeta = document.createElement('meta');
+      robotsMeta.setAttribute('name', 'robots');
+      document.head.appendChild(robotsMeta);
+    }
+    robotsMeta.setAttribute('content', noIndex ? 'noindex, follow' : 'index, follow');
 
     // 2. Helper to set meta tags dynamically
     const setMetaTag = (selector, attribute, value) => {
@@ -220,7 +257,7 @@ export default function SEOManager({ activeTab, selectedProductId }) {
 
     schemaScript.textContent = JSON.stringify(schemasToInject);
 
-  }, [activeTab, selectedProduct, currentCategory, products, layout, storeSettings, siteName, siteDomain, baseOrigin]);
+  }, [activeTab, legalPage, selectedProduct, currentCategory, products, layout, storeSettings, siteName, siteDomain, baseOrigin]);
 
   return null;
 }

@@ -20,7 +20,7 @@ export default function StoreSettings() {
   const [storePhone, setStorePhone] = useState(storeSettings?.storePhone || '+91 98401 23456');
   const [whatsappPhone, setWhatsappPhone] = useState(storeSettings?.whatsappPhone || '+919840123456');
 
-  const [domain, setDomain] = useState(storeSettings?.domain || 'aeoncare.in');
+  const [domain, setDomain] = useState(storeSettings?.domain || 'health-care-ecommerce.vercel.app');
 
   const [addressLine1, setAddressLine1] = useState(storeSettings?.addressLine1 || '114 First Floor, Mount Poonamallee High Rd');
   const [addressLine2, setAddressLine2] = useState(storeSettings?.addressLine2 || 'Porur');
@@ -40,19 +40,28 @@ export default function StoreSettings() {
   // Payment Gateway States
   const [enableRazorpay, setEnableRazorpay] = useState(storeSettings?.enableRazorpay !== undefined ? storeSettings.enableRazorpay : true);
   const [razorpayKeyId, setRazorpayKeyId] = useState(storeSettings?.razorpayKeyId || 'rzp_test_98401234567890');
-  const [razorpayKeySecret, setRazorpayKeySecret] = useState(storeSettings?.razorpayKeySecret || 'secret_key_demo_razorpay');
+  const [razorpayKeySecret, setRazorpayKeySecret] = useState(storeSettings?.razorpayKeySecret || '');
   const [razorpayMode, setRazorpayMode] = useState(storeSettings?.razorpayMode || 'test');
   const [razorpayMerchantName, setRazorpayMerchantName] = useState(storeSettings?.razorpayMerchantName || 'AeonCare Healthcare Supply');
 
   const [enablePayPal, setEnablePayPal] = useState(storeSettings?.enablePayPal !== undefined ? storeSettings.enablePayPal : true);
   const [paypalClientId, setPaypalClientId] = useState(storeSettings?.paypalClientId || 'client_id_paypal_aeoncare_98401');
-  const [paypalSecretKey, setPaypalSecretKey] = useState(storeSettings?.paypalSecretKey || 'secret_key_paypal_aeoncare_98401');
+  const [paypalSecretKey, setPaypalSecretKey] = useState(storeSettings?.paypalSecretKey || '');
   const [paypalMode, setPaypalMode] = useState(storeSettings?.paypalMode || 'sandbox');
   const [paypalCurrency, setPaypalCurrency] = useState(storeSettings?.paypalCurrency || 'USD');
 
   const [enableCod, setEnableCod] = useState(storeSettings?.enableCod !== undefined ? storeSettings.enableCod : true);
   const [enableUpiDirect, setEnableUpiDirect] = useState(storeSettings?.enableUpiDirect !== undefined ? storeSettings.enableUpiDirect : true);
   const [upiId, setUpiId] = useState(storeSettings?.upiId || 'aeoncare@okicici');
+
+  // Legal / policy details shown on the Terms, Privacy, Refund and Shipping pages
+  const LEGAL_DEFAULTS = {
+    legalEntityName: '', grievanceOfficerName: '', grievanceOfficerEmail: '', grievanceOfficerPhone: '',
+    returnWindowDays: 7, refundProcessingDays: 7, deliveryDaysLocal: '1–2', deliveryDaysOther: '3–7', policyEffectiveDate: ''
+  };
+  const pickLegal = (src) => Object.fromEntries(Object.entries(LEGAL_DEFAULTS).map(([k, v]) => [k, src?.[k] ?? v]));
+  const [legal, setLegal] = useState(() => pickLegal(storeSettings));
+  const setLegalField = (key) => (e) => setLegal(prev => ({ ...prev, [key]: e.target.value }));
 
   const [savedSuccess, setSavedSuccess] = useState(false);
 
@@ -67,7 +76,7 @@ export default function StoreSettings() {
       setStoreEmail(storeSettings.storeEmail || 'support@aeoncare.in');
       setStorePhone(storeSettings.storePhone || '+91 98401 23456');
       setWhatsappPhone(storeSettings.whatsappPhone || '+919840123456');
-      setDomain(storeSettings.domain || 'aeoncare.in');
+      setDomain(storeSettings.domain || 'health-care-ecommerce.vercel.app');
       setAddressLine1(storeSettings.addressLine1 || '114 First Floor, Mount Poonamallee High Rd');
       setAddressLine2(storeSettings.addressLine2 || 'Porur');
       setCity(storeSettings.city || 'Chennai');
@@ -82,17 +91,18 @@ export default function StoreSettings() {
       setFreeShippingThreshold(storeSettings.freeShippingThreshold || 2000);
       setEnableRazorpay(storeSettings.enableRazorpay !== undefined ? storeSettings.enableRazorpay : true);
       setRazorpayKeyId(storeSettings.razorpayKeyId || 'rzp_test_98401234567890');
-      setRazorpayKeySecret(storeSettings.razorpayKeySecret || 'secret_key_demo_razorpay');
+      setRazorpayKeySecret(storeSettings.razorpayKeySecret || '');
       setRazorpayMode(storeSettings.razorpayMode || 'test');
       setRazorpayMerchantName(storeSettings.razorpayMerchantName || 'AeonCare Healthcare Supply');
       setEnablePayPal(storeSettings.enablePayPal !== undefined ? storeSettings.enablePayPal : true);
       setPaypalClientId(storeSettings.paypalClientId || 'client_id_paypal_aeoncare_98401');
-      setPaypalSecretKey(storeSettings.paypalSecretKey || 'secret_key_paypal_aeoncare_98401');
+      setPaypalSecretKey(storeSettings.paypalSecretKey || '');
       setPaypalMode(storeSettings.paypalMode || 'sandbox');
       setPaypalCurrency(storeSettings.paypalCurrency || 'USD');
       setEnableCod(storeSettings.enableCod !== undefined ? storeSettings.enableCod : true);
       setEnableUpiDirect(storeSettings.enableUpiDirect !== undefined ? storeSettings.enableUpiDirect : true);
       setUpiId(storeSettings.upiId || 'aeoncare@okicici');
+      setLegal(pickLegal(storeSettings));
     }
   }, [storeSettings]);
 
@@ -129,7 +139,10 @@ export default function StoreSettings() {
       paypalCurrency,
       enableCod,
       enableUpiDirect,
-      upiId
+      upiId,
+      ...legal,
+      returnWindowDays: Math.max(0, Number(legal.returnWindowDays) || 0),
+      refundProcessingDays: Math.max(1, Number(legal.refundProcessingDays) || 7)
     });
 
     setSavedSuccess(true);
@@ -290,13 +303,10 @@ export default function StoreSettings() {
                       </div>
                       <div className="form-group" style={{ marginBottom: 0 }}>
                         <label className="form-label" style={{ fontWeight: '700' }}>Razorpay Key Secret</label>
-                        <input 
-                          type="password" 
-                          className="form-input" 
-                          value={razorpayKeySecret} 
-                          onChange={(e) => setRazorpayKeySecret(e.target.value)} 
-                          placeholder="••••••••••••••••" 
-                        />
+                        <div style={{ fontSize: '0.75rem', color: '#475569', backgroundColor: '#f1f5f9', border: '1px solid #e2e8f0', borderRadius: '6px', padding: '0.5rem 0.65rem', lineHeight: '1.4' }}>
+                          Stored on the server, not here. Checkout uses the key ID and secret configured in Cloud Functions
+                          (<code>RAZORPAY_KEY_ID</code> and <code>RAZORPAY_KEY_SECRET</code>).
+                        </div>
                       </div>
                       <div className="form-group" style={{ marginBottom: 0 }}>
                         <label className="form-label" style={{ fontWeight: '700' }}>Gateway Environment Mode</label>
@@ -523,6 +533,31 @@ export default function StoreSettings() {
                   />
                 </div>
               </div>
+
+              <div style={{ marginTop: '1.75rem', borderTop: '1px solid #f1f5f9', paddingTop: '1.25rem' }}>
+                <h4 style={{ fontSize: '0.95rem', fontWeight: '800', color: '#1e293b', margin: '0 0 0.25rem' }}>Legal & policy details</h4>
+                <p style={{ fontSize: '0.78rem', color: '#64748b', margin: '0 0 1rem' }}>
+                  Used on the Terms, Privacy, Refund and Shipping pages. Indian e-commerce rules require a named grievance officer. Have a lawyer review the policy pages before launch.
+                </p>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                  {[
+                    ['legalEntityName', 'Registered business name', 'e.g. Aeon Healthcare Pvt Ltd'],
+                    ['policyEffectiveDate', 'Policies effective from', 'e.g. 1 January 2027'],
+                    ['grievanceOfficerName', 'Grievance officer name', 'Full name'],
+                    ['grievanceOfficerEmail', 'Grievance officer email', 'grievance@yourdomain.in'],
+                    ['grievanceOfficerPhone', 'Grievance officer phone', '+91 …'],
+                    ['returnWindowDays', 'Return window (days after delivery)', '7', 'number'],
+                    ['refundProcessingDays', 'Refund processing (business days)', '7', 'number'],
+                    ['deliveryDaysLocal', 'Delivery time in your city (days)', '1–2'],
+                    ['deliveryDaysOther', 'Delivery time elsewhere in India (days)', '3–7']
+                  ].map(([key, label, placeholder, type]) => (
+                    <div key={key} className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label" style={{ fontWeight: '700' }}>{label}</label>
+                      <input type={type || 'text'} min={type === 'number' ? 0 : undefined} className="form-input" value={legal[key]} onChange={setLegalField(key)} placeholder={placeholder} />
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
           )}
 
@@ -555,7 +590,7 @@ export default function StoreSettings() {
               </div>
 
               <div style={{ backgroundColor: '#f8fafc', padding: '0.85rem 1rem', borderRadius: '6px', border: '1px solid #e2e8f0', fontSize: '0.8rem', color: '#334155' }}>
-                <strong>Live Canonical URL Format:</strong> <code style={{ color: '#2563eb', backgroundColor: '#eff6ff', padding: '2px 6px', borderRadius: '4px' }}>https://{domain || 'aeoncare.in'}/products/example-product</code>
+                <strong>Live Canonical URL Format:</strong> <code style={{ color: '#2563eb', backgroundColor: '#eff6ff', padding: '2px 6px', borderRadius: '4px' }}>https://{domain || 'health-care-ecommerce.vercel.app'}/products/example-product</code>
               </div>
             </div>
           )}

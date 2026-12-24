@@ -1,5 +1,7 @@
 import React, { useContext, useState } from 'react';
 import { AppContext } from '../../context/AppContext';
+import { callFunction } from '../../config/firebase';
+import OrderWhatsAppPanel from './OrderWhatsAppPanel';
 import { 
   Calendar, Search, Check, Ban, DollarSign, Download, 
   ChevronRight, FileSpreadsheet, Plus, X, ArrowLeft, 
@@ -7,7 +9,8 @@ import {
 } from 'lucide-react';
 
 export default function Orders() {
-  const { orders, products, customers, setCustomers, createOrder, updateOrderStatus, updatePaymentStatus, exportToCSV } = useContext(AppContext);
+  const { orders, products, customers, setCustomers, createOrder, updateOrderStatus, updatePaymentStatus, exportToCSV, showConfirm, showToast } = useContext(AppContext);
+  const [isRefunding, setIsRefunding] = useState(false);
   
   // View Toggle: Table View vs Shopify Create Order Page View
   const [isCreatingOrderPage, setIsCreatingOrderPage] = useState(false);
@@ -177,9 +180,9 @@ export default function Orders() {
     const newCustObj = {
       id: `CUST-${Date.now()}`,
       name: fullName,
-      phone: newCustPhone || '+91 98401 23456',
-      email: newCustEmail || `${fullName.toLowerCase().replace(/\s+/g, '')}@gmail.com`,
-      location: `${newCustAddressLine1 || '114 Mount Poonamallee Rd'}, ${newCustCity} - ${newCustPincode}`.trim(),
+      phone: newCustPhone || '',
+      email: newCustEmail || '',
+      location: [newCustAddressLine1, newCustCity, newCustPincode].filter(Boolean).join(', '),
       ordersCount: 0,
       totalSpent: 0,
       notes: newCustNotes,
@@ -269,10 +272,49 @@ export default function Orders() {
 
   const handleProcessRefund = (e) => {
     e.preventDefault();
-    if (!refundAmount) return;
-    updatePaymentStatus(selectedOrder.id, 'refunded');
-    setRefundAmount('');
-    alert(`Refund of ₹${refundAmount} logged successfully and queued to gateway.`);
+    if (!selectedOrder || isRefunding) return;
+    const order = selectedOrder;
+    const amount = refundAmount === '' ? null : Number(refundAmount);
+    if (amount !== null && (!Number.isFinite(amount) || amount <= 0)) {
+      showToast('Error: enter a valid refund amount, or leave it empty for a full refund.', 'error');
+      return;
+    }
+    const remaining = Number(order.total || 0) - Number(order.refundedPaise || 0) / 100;
+    const label = `₹${(amount ?? remaining).toLocaleString('en-IN')}`;
+
+    // Online payments: real refund through Razorpay (server checks the staff role)
+    if (order.paymentMethod === 'razorpay' && order.razorpayPaymentId) {
+      showConfirm(
+        'Refund via Razorpay',
+        `Send ${label} back to the customer for order #${order.id}? Razorpay processes this immediately and it cannot be undone.`,
+        async () => {
+          setIsRefunding(true);
+          try {
+            const result = await callFunction('refundRazorpayPayment', { orderId: order.id, amount });
+            setRefundAmount('');
+            showToast(`Refund of ₹${Number(result.amount).toLocaleString('en-IN')} sent to Razorpay (${result.refundId}).`);
+          } catch (err) {
+            showToast(`Error: refund failed. ${err.message}`, 'error', 7000);
+          } finally {
+            setIsRefunding(false);
+          }
+        },
+        `Refund ${label}`
+      );
+      return;
+    }
+
+    // Cash / manual UPI: no gateway, so this only records that staff returned the money
+    showConfirm(
+      'Record manual refund',
+      `This order was not paid online, so no money is sent automatically. Mark order #${order.id} as refunded after you have returned ${label} to the customer yourself?`,
+      () => {
+        updatePaymentStatus(order.id, 'refunded');
+        setRefundAmount('');
+        showToast(`Order #${order.id} marked as refunded.`);
+      },
+      'Mark as refunded'
+    );
   };
 
   const handlePrintGstLabel = (order) => {
@@ -312,14 +354,6 @@ export default function Orders() {
       </html>
     `);
     printWindow.document.close();
-  };
-
-  const handleSendWhatsAppAlert = (order) => {
-    const rawPhone = (order.customerPhone || '').replace(/[^0-9]/g, '');
-    const formattedPhone = rawPhone.startsWith('91') ? rawPhone : `91${rawPhone}`;
-    const text = `📦 AeonCare Order Alert: Hi ${order.customerName}! Your order #${order.id} status is: ${order.status.toUpperCase()}. Total Amount: ₹${order.total.toLocaleString('en-IN')}. Tracking ID: EXP${order.id}33. Contact support: +91 98401 23456.`;
-    const url = `https://wa.me/${formattedPhone}?text=${encodeURIComponent(text)}`;
-    window.open(url, '_blank');
   };
 
   const handlePrintB2bTaxInvoice = (order) => {
@@ -1389,6 +1423,8 @@ export default function Orders() {
               <option value="fulfilled">Fulfilled</option>
               <option value="shipped">Shipped</option>
               <option value="delivered">Delivered</option>
+              <option value="awaiting_payment">Awaiting payment</option>
+              <option value="cancelled">Cancelled</option>
             </select>
           </div>
 
@@ -1531,10 +1567,6 @@ export default function Orders() {
                 <FileSpreadsheet size={14} /> Print 1-Click B2B Tax Invoice
               </button>
 
-              <button className="btn btn-outline btn-sm" onClick={() => handleSendWhatsAppAlert(selectedOrder)} style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', color: '#16a34a', borderColor: '#16a34a', fontWeight: '700' }}>
-                📲 Send WhatsApp Customer Alert
-              </button>
-
               <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem' }}>
                 {selectedOrder.status !== 'fulfilled' && (
                   <button 
@@ -1557,6 +1589,8 @@ export default function Orders() {
               </div>
             </div>
 
+            <OrderWhatsAppPanel order={selectedOrder} />
+
             {/* Issue Refund Form */}
             <div style={{ borderTop: '1px solid hsl(var(--border))', paddingTop: '1rem' }}>
               <div style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))', fontWeight: '700', marginBottom: '0.5rem' }}>ISSUE REFUNDS</div>
@@ -1564,12 +1598,12 @@ export default function Orders() {
                 <input
                   type="number"
                   className="form-input"
-                  placeholder="Refund Amount (₹)"
+                  placeholder="Amount (₹), empty = full"
                   value={refundAmount}
                   onChange={(e) => setRefundAmount(e.target.value)}
                   style={{ padding: '0.35rem 0.5rem', fontSize: '0.8rem' }}
                 />
-                <button className="btn btn-ghost" style={{ padding: '0.35rem 0.75rem', color: 'hsl(var(--destructive))', fontSize: '0.8rem', border: '1px solid hsl(var(--border))' }}>Refund</button>
+                <button className="btn btn-ghost" disabled={isRefunding} style={{ padding: '0.35rem 0.75rem', color: 'hsl(var(--destructive))', fontSize: '0.8rem', border: '1px solid hsl(var(--border))' }}>{isRefunding ? 'Refunding…' : 'Refund'}</button>
               </form>
             </div>
 

@@ -1,0 +1,222 @@
+// Firestore operations for orders (Admin SDK: bypasses security rules, so validate everything here).
+import { FieldValue } from 'firebase-admin/firestore';
+import { financialYear, formatInvoiceNumber } from './pricing.js';
+
+export const ORDERS = 'healthcare_orders';
+export const PRODUCTS = 'healthcare_products';
+export const STORE = 'healthcare_store';
+export const COUNTERS = 'healthcare_counters';
+
+const ORDER_SEQ_START = 10001;
+
+const nowStamp = () => new Date().toISOString().replace('T', ' ').substring(0, 16);
+
+const storeData = (snap) => (snap?.exists ? snap.data()?.data : undefined);
+
+/**
+ * Trusted product data for the given ids. A healthcare_products document wins over the
+ * same product in the legacy aeon_products array document.
+ */
+export async function loadProducts(db, ids) {
+  const unique = [...new Set(ids.map(String))];
+  const products = new Map();
+
+  const snaps = unique.length ? await db.getAll(...unique.map(id => db.collection(PRODUCTS).doc(id))) : [];
+  const missing = [];
+  snaps.forEach((snap, i) => {
+    if (snap.exists) products.set(unique[i], { id: unique[i], ...snap.data() });
+    else missing.push(unique[i]);
+  });
+
+  if (missing.length) {
+    const legacy = storeData(await db.collection(STORE).doc('aeon_products').get());
+    if (Array.isArray(legacy)) {
+      missing.forEach(id => {
+        const p = legacy.find(x => x && String(x.id) === id);
+        if (p) products.set(id, { ...p, id });
+      });
+    }
+  }
+  return products;
+}
+
+export async function loadStoreDoc(db, key, fallback) {
+  const data = storeData(await db.collection(STORE).doc(key).get());
+  return data === undefined ? fallback : data;
+}
+
+/** Create the order document with the next sequential id (AC-10001, AC-10002, ...). */
+export async function createOrderDoc(db, orderFields) {
+  const counterRef = db.collection(COUNTERS).doc('orders');
+  return db.runTransaction(async (tx) => {
+    const counterSnap = await tx.get(counterRef);
+    const seq = counterSnap.exists ? Number(counterSnap.data().next) || ORDER_SEQ_START : ORDER_SEQ_START;
+    const id = `AC-${seq}`;
+    const now = new Date();
+    const order = {
+      id,
+      date: now.toISOString().split('T')[0],
+      createdAt: now.toISOString(),
+      ...orderFields,
+      timeline: [{ time: nowStamp(), text: orderFields.timelineText || 'Order created.' }]
+    };
+    delete order.timelineText;
+    tx.set(counterRef, { next: seq + 1 }, { merge: true });
+    tx.set(db.collection(ORDERS).doc(id), order);
+    return order;
+  });
+}
+
+export async function findOrderByRazorpayOrderId(db, razorpayOrderId) {
+  const q = await db.collection(ORDERS).where('razorpayOrderId', '==', razorpayOrderId).limit(1).get();
+  return q.empty ? null : { ref: q.docs[0].ref, order: q.docs[0].data() };
+}
+
+/**
+ * Confirm an order exactly once: reduce stock, count the coupon use, update the customer
+ * record and assign a GST invoice number. Safe to call again (from the webhook and the
+ * browser callback); the second call changes nothing.
+ */
+export async function finalizeOrder(db, orderId, { paymentStatus, paymentFields = {}, timelineText }) {
+  const orderRef = db.collection(ORDERS).doc(orderId);
+  const fy = financialYear();
+  const invoiceCounterRef = db.collection(COUNTERS).doc(`invoice_${fy}`);
+  const legacyProductsRef = db.collection(STORE).doc('aeon_products');
+  const discountsRef = db.collection(STORE).doc('aeon_discounts');
+  const customersRef = db.collection(STORE).doc('aeon_customers');
+
+  return db.runTransaction(async (tx) => {
+    // ----- reads (all reads must come before writes in a transaction) -----
+    const orderSnap = await tx.get(orderRef);
+    if (!orderSnap.exists) throw new Error(`Order ${orderId} not found`);
+    const order = orderSnap.data();
+    if (order.finalizedAt) return { order, alreadyFinalized: true };
+
+    const qtyByProduct = new Map();
+    (order.items || []).forEach(i => qtyByProduct.set(String(i.id), (qtyByProduct.get(String(i.id)) || 0) + (Number(i.qty) || 0)));
+    const productIds = [...qtyByProduct.keys()];
+    const productRefs = productIds.map(id => db.collection(PRODUCTS).doc(id));
+    const productSnaps = productRefs.length ? await tx.getAll(...productRefs) : [];
+    const needsLegacy = productSnaps.some(s => !s.exists);
+    const legacyProducts = needsLegacy ? storeData(await tx.get(legacyProductsRef)) : null;
+    const discountsSnap = order.couponCode ? await tx.get(discountsRef) : null;
+    const customersSnap = await tx.get(customersRef);
+    const invoiceSnap = await tx.get(invoiceCounterRef);
+
+    // ----- writes -----
+    const shortfalls = [];
+    productSnaps.forEach((snap, i) => {
+      const id = productIds[i];
+      const qty = qtyByProduct.get(id);
+      const base = snap.exists
+        ? snap.data()
+        : (Array.isArray(legacyProducts) ? legacyProducts.find(p => p && String(p.id) === id) : null);
+      if (!base || typeof base.stock !== 'number') return; // untracked stock
+      if (qty > base.stock) shortfalls.push(`${base.title || id} (ordered ${qty}, had ${base.stock})`);
+      const newStock = Math.max(0, base.stock - qty);
+      if (snap.exists) tx.update(productRefs[i], { stock: newStock });
+      else tx.set(productRefs[i], { ...base, id, stock: newStock }); // promote legacy product to its own document
+    });
+
+    if (discountsSnap) {
+      const list = storeData(discountsSnap);
+      if (Array.isArray(list)) {
+        const updated = list.map(d => String(d?.code || '').toUpperCase() === order.couponCode
+          ? { ...d, usageCount: (Number(d.usageCount) || 0) + 1 }
+          : d);
+        tx.set(discountsRef, { data: updated, updatedAt: new Date().toISOString() });
+      }
+    }
+
+    const customers = Array.isArray(storeData(customersSnap)) ? [...storeData(customersSnap)] : [];
+    const phoneKey = String(order.customerPhone || '').replace(/\D/g, '').slice(-10);
+    const emailKey = String(order.customerEmail || '').toLowerCase();
+    const idx = customers.findIndex(c =>
+      (phoneKey && String(c?.phone || '').replace(/\D/g, '').slice(-10) === phoneKey) ||
+      (emailKey && String(c?.email || '').toLowerCase() === emailKey));
+    if (idx >= 0) {
+      customers[idx] = {
+        ...customers[idx],
+        ordersCount: (Number(customers[idx].ordersCount) || 0) + 1,
+        totalSpent: (Number(customers[idx].totalSpent) || 0) + (Number(order.total) || 0)
+      };
+    } else {
+      customers.push({
+        id: `c_${Date.now()}`,
+        uid: order.customerUid || null,
+        name: order.customerName,
+        email: order.customerEmail || '',
+        phone: order.customerPhone,
+        location: order.shippingAddress?.city || '',
+        ordersCount: 1,
+        totalSpent: Number(order.total) || 0,
+        tags: ['Online Customer']
+      });
+    }
+    tx.set(customersRef, { data: customers, updatedAt: new Date().toISOString() });
+
+    const invoiceSeq = invoiceSnap.exists ? Number(invoiceSnap.data().next) || 1 : 1;
+    tx.set(invoiceCounterRef, { next: invoiceSeq + 1 }, { merge: true });
+    const invoiceNumber = formatInvoiceNumber(fy, invoiceSeq);
+
+    const timeline = [...(order.timeline || []), { time: nowStamp(), text: timelineText }];
+    if (shortfalls.length) {
+      timeline.push({ time: nowStamp(), text: `⚠️ Stock shortfall, check before dispatch: ${shortfalls.join('; ')}` });
+    }
+
+    const updates = {
+      ...paymentFields,
+      paymentStatus,
+      status: 'pending', // ready for fulfilment
+      invoiceNumber,
+      finalizedAt: new Date().toISOString(),
+      timeline
+    };
+    tx.update(orderRef, updates);
+    return { order: { ...order, ...updates }, alreadyFinalized: false };
+  });
+}
+
+/** Mark a Razorpay order's payment as failed (only while still awaiting payment). */
+export async function markPaymentFailed(db, orderRef, reason) {
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(orderRef);
+    if (!snap.exists) return;
+    const order = snap.data();
+    if (order.finalizedAt || order.paymentStatus !== 'awaiting_payment') return;
+    tx.update(orderRef, {
+      paymentStatus: 'failed',
+      timeline: FieldValue.arrayUnion({ time: nowStamp(), text: `Payment failed: ${reason || 'unknown reason'}` })
+    });
+  });
+}
+
+/** Fields of an order that are safe to return to the customer who placed it. */
+export function publicOrderSummary(order) {
+  return {
+    id: order.id,
+    date: order.date,
+    createdAt: order.createdAt,
+    customerName: order.customerName,
+    customerPhone: order.customerPhone,
+    customerEmail: order.customerEmail || null,
+    customerUid: order.customerUid || null,
+    items: order.items,
+    subtotal: order.subtotal,
+    discountAmount: order.discountAmount,
+    couponCode: order.couponCode || null,
+    shippingFee: order.shippingFee,
+    total: order.total,
+    paymentMethod: order.paymentMethod,
+    paymentStatus: order.paymentStatus,
+    razorpayPaymentId: order.razorpayPaymentId || null,
+    status: order.status,
+    invoiceNumber: order.invoiceNumber || null,
+    shippingAddress: order.shippingAddress,
+    gstDetails: order.gstDetails || null,
+    orderType: 'buy',
+    timeline: order.timeline || []
+  };
+}
+
+export { nowStamp };

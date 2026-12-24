@@ -1,0 +1,105 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { FakeFirestore } from './fakeFirestore.js';
+import { loadProducts, createOrderDoc, finalizeOrder, findOrderByRazorpayOrderId, publicOrderSummary } from '../src/orders.js';
+import { financialYear } from '../src/pricing.js';
+
+const seed = () => new FakeFirestore({
+  'healthcare_products/bed': { id: 'bed', title: 'Hospital Bed', price: 48500, stock: 3 },
+  'healthcare_store/aeon_products': { data: [
+    { id: 'bed', title: 'OLD bed copy', price: 1, stock: 99 },
+    { id: 'cane', title: 'Quad Cane', price: 1350, stock: 5 },
+    { id: 'walker', title: 'Walker', price: 2450 }
+  ] },
+  'healthcare_store/aeon_discounts': { data: [{ code: 'WELCOME10', discountType: 'percentage', value: 10, active: true, usageCount: 2 }] },
+  'healthcare_store/aeon_customers': { data: [{ id: 'c1', name: 'Asha', phone: '+91 98402 23344', ordersCount: 1, totalSpent: 1000 }] }
+});
+
+const baseOrder = (overrides = {}) => ({
+  customerName: 'Asha', customerPhone: '+919840223344', customerEmail: null,
+  shippingAddress: { city: 'Chennai' },
+  items: [{ id: 'bed', qty: 1, price: 48500 }, { id: 'cane', qty: 2, price: 1350 }, { id: 'walker', qty: 1, price: 2450 }],
+  total: 53650, totalPaise: 5365000, couponCode: null,
+  paymentMethod: 'razorpay', paymentStatus: 'awaiting_payment', status: 'awaiting_payment',
+  timelineText: 'Order created.',
+  ...overrides
+});
+
+test('loadProducts prefers product documents over the legacy array', async () => {
+  const db = seed();
+  const products = await loadProducts(db, ['bed', 'cane', 'ghost']);
+  assert.equal(products.get('bed').price, 48500);
+  assert.equal(products.get('cane').title, 'Quad Cane');
+  assert.equal(products.has('ghost'), false);
+});
+
+test('createOrderDoc assigns sequential ids', async () => {
+  const db = seed();
+  const a = await createOrderDoc(db, baseOrder());
+  const b = await createOrderDoc(db, baseOrder());
+  assert.equal(a.id, 'AC-10001');
+  assert.equal(b.id, 'AC-10002');
+  assert.equal(db.data('healthcare_orders/AC-10001').timeline[0].text, 'Order created.');
+  assert.equal(db.data('healthcare_orders/AC-10001').timelineText, undefined);
+});
+
+test('finalizeOrder reduces stock, updates customer, assigns invoice, and runs only once', async () => {
+  const db = seed();
+  const order = await createOrderDoc(db, baseOrder({ couponCode: 'WELCOME10' }));
+
+  const first = await finalizeOrder(db, order.id, { paymentStatus: 'paid', paymentFields: { razorpayPaymentId: 'pay_1' }, timelineText: 'Paid.' });
+  assert.equal(first.alreadyFinalized, false);
+
+  assert.equal(db.data('healthcare_products/bed').stock, 2);
+  // legacy-only product is promoted to its own document with reduced stock
+  assert.deepEqual(db.data('healthcare_products/cane'), { id: 'cane', title: 'Quad Cane', price: 1350, stock: 3 });
+  // product without tracked stock is left alone
+  assert.equal(db.data('healthcare_products/walker'), undefined);
+
+  assert.equal(db.data('healthcare_store/aeon_discounts').data[0].usageCount, 3);
+  const customers = db.data('healthcare_store/aeon_customers').data;
+  assert.equal(customers.length, 1);
+  assert.equal(customers[0].ordersCount, 2);
+  assert.equal(customers[0].totalSpent, 54650);
+
+  const saved = db.data(`healthcare_orders/${order.id}`);
+  assert.equal(saved.paymentStatus, 'paid');
+  assert.equal(saved.status, 'pending');
+  assert.equal(saved.razorpayPaymentId, 'pay_1');
+  assert.equal(saved.invoiceNumber, `INV/${financialYear()}/00001`);
+  assert.ok(saved.finalizedAt);
+
+  // Second call (e.g. webhook after the browser callback) changes nothing
+  const second = await finalizeOrder(db, order.id, { paymentStatus: 'paid', timelineText: 'Paid again.' });
+  assert.equal(second.alreadyFinalized, true);
+  assert.equal(db.data('healthcare_products/bed').stock, 2);
+  assert.equal(db.data('healthcare_store/aeon_discounts').data[0].usageCount, 3);
+  assert.equal(db.data(`healthcare_orders/${order.id}`).timeline.length, saved.timeline.length);
+});
+
+test('finalizeOrder adds new customers, numbers invoices in sequence and flags stock shortfalls', async () => {
+  const db = seed();
+  const a = await createOrderDoc(db, baseOrder({ customerName: 'New Person', customerPhone: '+919999999999', items: [{ id: 'bed', qty: 5, price: 48500 }] }));
+  const b = await createOrderDoc(db, baseOrder({ paymentMethod: 'cod' }));
+  await finalizeOrder(db, a.id, { paymentStatus: 'paid', timelineText: 'Paid.' });
+  await finalizeOrder(db, b.id, { paymentStatus: 'pending', timelineText: 'COD.' });
+
+  assert.equal(db.data('healthcare_products/bed').stock, 0);
+  const savedA = db.data(`healthcare_orders/${a.id}`);
+  assert.match(savedA.timeline.at(-1).text, /Stock shortfall/);
+  assert.equal(db.data(`healthcare_orders/${b.id}`).invoiceNumber, `INV/${financialYear()}/00002`);
+  assert.equal(db.data(`healthcare_orders/${b.id}`).paymentStatus, 'pending');
+  assert.equal(db.data('healthcare_store/aeon_customers').data.length, 2);
+});
+
+test('findOrderByRazorpayOrderId and publicOrderSummary', async () => {
+  const db = seed();
+  const order = await createOrderDoc(db, baseOrder());
+  await db.collection('healthcare_orders').doc(order.id).update({ razorpayOrderId: 'order_RZP1' });
+  const found = await findOrderByRazorpayOrderId(db, 'order_RZP1');
+  assert.equal(found.order.id, order.id);
+  assert.equal(await findOrderByRazorpayOrderId(db, 'order_NOPE'), null);
+  const summary = publicOrderSummary({ ...found.order, internalNote: 'x' });
+  assert.equal(summary.internalNote, undefined);
+  assert.equal(summary.total, 53650);
+});

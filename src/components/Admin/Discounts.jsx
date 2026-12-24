@@ -17,14 +17,19 @@ export default function Discounts() {
     e.preventDefault();
     if (!code) return;
     
-    addDiscount({
+    const created = addDiscount({
       code: code.toUpperCase().trim(),
-      type,
-      value: Number(value),
+      discountType: type,
+      value: type === 'freeship' ? 0 : Number(value),
       minOrder: Number(minOrder),
       limit: Number(limit),
-      isActive: true
+      active: true
     });
+
+    if (!created) {
+      alert(`Error: coupon code "${code.toUpperCase().trim()}" already exists.`);
+      return;
+    }
 
     setCode('');
     setValue(0);
@@ -65,26 +70,29 @@ export default function Discounts() {
               </tr>
             </thead>
             <tbody>
-              {discounts.map(disc => (
-                <tr key={disc.id} style={{ borderBottom: '1px solid hsl(var(--border))' }}>
+              {discounts.map(disc => {
+                const discType = disc.discountType || disc.type;
+                const isActive = disc.active ?? disc.isActive ?? false;
+                return (
+                <tr key={disc.id || disc.code} style={{ borderBottom: '1px solid hsl(var(--border))' }}>
                   <td style={{ padding: '0.75rem 0.5rem', fontWeight: '800', color: 'hsl(var(--primary))' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
                       <Tag size={14} /> {disc.code}
                     </div>
                   </td>
                   <td>
-                    {disc.type === 'percentage' ? `${disc.value}% off items` :
-                     disc.type === 'fixed' ? `₹${disc.value} outright discount` : 'Free Express shipping'}
+                    {discType === 'percentage' ? `${disc.value}% off items` :
+                     discType === 'fixed' ? `₹${disc.value} outright discount` : 'Free Express shipping'}
                   </td>
                   <td>Min. Order: ₹{disc.minOrder}</td>
-                  <td>{disc.usageCount} / {disc.limit} usages</td>
+                  <td>{disc.usageCount || 0} / {disc.limit || '∞'} usages</td>
                   <td>
                     <button 
                       type="button" 
-                      onClick={() => toggleDiscountActive(disc.id)}
-                      style={{ color: disc.isActive ? 'hsl(var(--primary))' : 'hsl(var(--text-muted))', display: 'flex', alignItems: 'center', gap: '0.25rem', fontWeight: '600' }}
+                      onClick={() => toggleDiscountActive(disc.id || disc.code)}
+                      style={{ color: isActive ? 'hsl(var(--primary))' : 'hsl(var(--text-muted))', display: 'flex', alignItems: 'center', gap: '0.25rem', fontWeight: '600' }}
                     >
-                      {disc.isActive ? (
+                      {isActive ? (
                         <>
                           <ToggleRight size={24} /> <span>Active</span>
                         </>
@@ -96,7 +104,8 @@ export default function Discounts() {
                     </button>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

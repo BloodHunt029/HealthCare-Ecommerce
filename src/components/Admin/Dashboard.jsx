@@ -102,7 +102,9 @@ export default function Dashboard({ setActiveAdminTab }) {
   const activeSpan = getEffectiveDates();
 
   // Filter orders by active date span
+  // Unpaid online checkouts and cancelled orders are not sales
   const filteredOrders = safeOrders.filter(o => {
+    if (o.status === 'cancelled' || o.status === 'awaiting_payment') return false;
     if (datePreset === 'all_time') return true;
     if (!o.date) return true;
     const orderDateStr = String(o.date).substring(0, 10);

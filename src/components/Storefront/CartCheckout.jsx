@@ -1,5 +1,6 @@
 import React, { useState, useContext } from 'react';
 import { AppContext } from '../../context/AppContext';
+import { callFunction } from '../../config/firebase';
 import { 
   ShoppingBag, Trash2, ArrowRight, ArrowLeft, CheckCircle2, 
   CreditCard, ShieldCheck, Truck, FileText, Tag, MapPin, 
@@ -102,17 +103,20 @@ export function CartDrawer({ isOpen, toggleCartOpen, setActiveTab }) {
 }
 
 export default function CartCheckout() {
-  const { cart, removeFromCart, updateCartQty, clearCart, createOrder, discounts, storeSettings, triggerOrderNotification } = useContext(AppContext);
+  const { cart, removeFromCart, updateCartQty, clearCart, recordPlacedOrder, discounts, storeSettings, showToast, authUser, customerProfile, userAddresses, addUserAddress } = useContext(AppContext);
   const [step, setStep] = useState(1); // 1: Cart, 2: Shipping & Payment, 3: Order Success Confirmation
 
   // Form inputs
   const [shippingName, setShippingName] = useState('');
   const [shippingPhone, setShippingPhone] = useState('');
+  const [shippingEmail, setShippingEmail] = useState('');
   const [shippingAddress, setShippingAddress] = useState('');
   const [shippingCity, setShippingCity] = useState('Chennai');
-  const [shippingPincode, setShippingPincode] = useState('600089');
+  const [shippingPincode, setShippingPincode] = useState('');
 
-  const [paymentMethod, setPaymentMethod] = useState('razorpay'); // razorpay | paypal | upi | cod
+  const [paymentMethod, setPaymentMethod] = useState(() =>
+    storeSettings?.enableRazorpay !== false ? 'razorpay' : storeSettings?.enableCod !== false ? 'cod' : 'upi'
+  ); // razorpay | upi | cod
   const [isGstEnabled, setIsGstEnabled] = useState(false);
   const [gstCompanyName, setGstCompanyName] = useState('');
   const [gstNumber, setGstNumber] = useState('');
@@ -124,23 +128,44 @@ export default function CartCheckout() {
 
   // Payment Processing States
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
-  const [showPaypalModal, setShowPaypalModal] = useState(false);
   const [createdOrderId, setCreatedOrderId] = useState('');
-  const [lastPaymentId, setLastPaymentId] = useState('');
+  const [placedOrder, setPlacedOrder] = useState(null); // the order as confirmed by the server
+  const [pendingPayment, setPendingPayment] = useState(null); // Razorpay order awaiting payment
+
+  // Signed-in customers: fill empty fields from the profile and default address (once)
+  const [saveAddress, setSaveAddress] = useState(true);
+  const prefilledRef = React.useRef(false);
+  React.useEffect(() => {
+    if (prefilledRef.current || !authUser) return;
+    if (!customerProfile && !authUser.email) return;
+    prefilledRef.current = true;
+    const addr = (userAddresses || []).find(a => a.isDefault) || (userAddresses || [])[0];
+    setShippingName(v => v || addr?.name || customerProfile?.name || authUser.displayName || '');
+    setShippingPhone(v => v || addr?.phone || customerProfile?.phone || '');
+    setShippingEmail(v => v || authUser.email || '');
+    if (addr) {
+      setShippingAddress(v => v || addr.address || '');
+      setShippingCity(addr.city || 'Chennai');
+      setShippingPincode(addr.pincode || '');
+      setSaveAddress(false);
+    }
+  }, [authUser, customerProfile, userAddresses]);
 
   // Calculations
   const cartSubtotal = cart.reduce((sum, item) => sum + (item.price * item.qty), 0);
   
   let discountVal = 0;
   if (appliedCoupon) {
-    if (appliedCoupon.discountType === 'percentage') {
+    const couponType = appliedCoupon.discountType || appliedCoupon.type;
+    if (couponType === 'percentage') {
       discountVal = (cartSubtotal * appliedCoupon.value) / 100;
-    } else {
+    } else if (couponType === 'fixed') {
       discountVal = appliedCoupon.value;
     }
   }
 
-  const shippingFee = cartSubtotal >= (storeSettings?.freeShippingThreshold || 2000) || cart.length === 0 ? 0 : 150;
+  const isFreeShipCoupon = (appliedCoupon?.discountType || appliedCoupon?.type) === 'freeship';
+  const shippingFee = isFreeShipCoupon || cartSubtotal >= (storeSettings?.freeShippingThreshold || 2000) || cart.length === 0 ? 0 : 150;
   const cartTotal = Math.max(0, cartSubtotal - discountVal + shippingFee);
 
   const handleApplyCoupon = (e) => {
@@ -148,7 +173,7 @@ export default function CartCheckout() {
     setCouponError('');
 
     const codeUpper = couponCode.trim().toUpperCase();
-    const found = discounts.find(d => d.code === codeUpper && d.active);
+    const found = discounts.find(d => d.code === codeUpper && (d.active ?? d.isActive));
 
     if (!found) {
       setCouponError('Invalid coupon code. Try WELCOME10 or FLAT500');
@@ -181,156 +206,157 @@ export default function CartCheckout() {
     });
   };
 
-  // Launch Razorpay Live Modal
-  const handleLaunchRazorpay = async (orderPayload) => {
-    setIsProcessingPayment(true);
-    const loaded = await loadRazorpayScript();
+  const showError = (msg) => (showToast ? showToast(msg, 'error', 6000) : alert(msg));
 
+  // The cart and checkout details an online payment was started with (to reuse that payment if unchanged)
+  const checkoutSignature = () => JSON.stringify({
+    items: cart.map(i => [i.id, i.qty, i.variant || null]),
+    coupon: appliedCoupon?.code || null,
+    name: shippingName, phone: shippingPhone, email: shippingEmail,
+    address: shippingAddress, city: shippingCity, pincode: shippingPincode,
+    gst: isGstEnabled ? [gstCompanyName, gstNumber] : null
+  });
+
+  const completeOrder = (order) => {
+    if (authUser && saveAddress) {
+      const exists = (userAddresses || []).some(a =>
+        (a.address || '').trim().toLowerCase() === shippingAddress.trim().toLowerCase() && a.pincode === shippingPincode);
+      if (!exists) {
+        addUserAddress({ name: shippingName.trim(), phone: shippingPhone.trim(), address: shippingAddress.trim(), city: shippingCity.trim(), pincode: shippingPincode });
+      }
+    }
+    setPlacedOrder(order);
+    setCreatedOrderId(order.id);
+    setPendingPayment(null);
+    recordPlacedOrder(order);
+    clearCart();
+    setStep(3);
+  };
+
+  // Open Razorpay for an order the server created; the server verifies the result
+  const openRazorpay = async (payment) => {
+    const loaded = await loadRazorpayScript();
     if (!loaded) {
-      alert('Razorpay SDK failed to load. Please check your network connection.');
       setIsProcessingPayment(false);
+      showError('Razorpay could not be loaded. Please check your connection and try again.');
       return;
     }
 
-    const keyId = storeSettings?.razorpayKeyId || 'rzp_test_98401234567890';
-    const merchantName = storeSettings?.razorpayMerchantName || 'AeonCare Healthcare Supply';
-
-    const options = {
-      key: keyId,
-      amount: Math.round(cartTotal * 100), // Amount in paise
-      currency: 'INR',
-      name: merchantName,
-      description: `Order Payment - AeonCare Healthcare`,
-      image: 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?w=200',
-      handler: function (response) {
-        setIsProcessingPayment(false);
-        const pId = response.razorpay_payment_id || `pay_${Date.now()}`;
-        setLastPaymentId(pId);
-        
-        const finalOrderPayload = {
-          ...orderPayload,
-          paymentStatus: 'paid',
-          razorpayPaymentId: pId
-        };
-        const newId = createOrder(finalOrderPayload);
-        setCreatedOrderId(newId);
-        setStep(3);
-        clearCart();
-      },
+    const rzp = new window.Razorpay({
+      key: payment.keyId,
+      order_id: payment.razorpayOrderId,
+      amount: payment.amountPaise,
+      currency: payment.currency || 'INR',
+      name: storeSettings?.razorpayMerchantName || storeSettings?.storeName || 'AeonCare Healthcare Supply',
+      description: `Order ${payment.orderId}`,
       prefill: {
         name: shippingName,
-        email: `${shippingName.toLowerCase().replace(/\s+/g, '')}@gmail.com`,
+        email: shippingEmail || undefined,
         contact: shippingPhone
       },
-      theme: {
-        color: '#0d9488'
-      },
-      modal: {
-        ondismiss: function () {
+      notes: { orderId: payment.orderId },
+      theme: { color: '#0d9488' },
+      handler: async (response) => {
+        try {
+          const result = await callFunction('verifyRazorpayPayment', {
+            orderId: payment.orderId,
+            razorpayOrderId: response.razorpay_order_id,
+            razorpayPaymentId: response.razorpay_payment_id,
+            signature: response.razorpay_signature
+          });
+          completeOrder(result.order);
+        } catch (err) {
+          // The payment went through at Razorpay; the webhook will still confirm the order
+          showError(`We received your payment but could not confirm order ${payment.orderId} yet (${err.message}). Please contact us with this order number; you will not be charged twice.`);
+        } finally {
           setIsProcessingPayment(false);
         }
+      },
+      modal: {
+        ondismiss: () => setIsProcessingPayment(false)
       }
-    };
+    });
 
-    const rzpInstance = new window.Razorpay(options);
-    rzpInstance.open();
+    rzp.on('payment.failed', (resp) => {
+      showError(`Payment failed: ${resp?.error?.description || 'please try again or use another method'}.`);
+    });
+
+    rzp.open();
   };
 
-  // Final Order Submission Switcher
-  const handleOrderSubmission = (e) => {
+  // Final Order Submission: the server prices the cart and creates the order
+  const handleOrderSubmission = async (e) => {
     e.preventDefault();
+    if (isProcessingPayment) return;
 
-    if (!shippingName || !shippingPhone || !shippingAddress) {
-      alert('Please fill in recipient name, phone number, and address.');
+    if (!shippingName.trim() || !shippingPhone.trim() || !shippingAddress.trim()) {
+      showError('Please fill in recipient name, phone number, and address.');
+      return;
+    }
+    if (cart.length === 0) {
+      showError('Your cart is empty.');
       return;
     }
 
-    const orderPayload = {
-      customerName: shippingName,
-      customerEmail: `${shippingName.toLowerCase().replace(/\s+/g, '')}@gmail.com`,
-      customerPhone: shippingPhone,
-      items: cart,
-      subtotal: cartSubtotal,
-      depositTotal: 0,
-      discountAmount: discountVal,
-      shippingFee,
-      total: cartTotal,
-      paymentMethod,
-      paymentStatus: paymentMethod === 'cod' ? 'pending' : 'paid',
-      status: 'pending',
-      shippingAddress: {
-        name: shippingName,
-        phone: shippingPhone,
-        address: shippingAddress,
-        city: shippingCity,
-        pincode: shippingPincode
-      },
-      orderType: 'buy',
-      gstDetails: isGstEnabled ? { companyName: gstCompanyName, gstNumber } : null
-    };
+    setIsProcessingPayment(true);
 
-    if (paymentMethod === 'razorpay') {
-      handleLaunchRazorpay(orderPayload);
-    } else if (paymentMethod === 'paypal') {
-      setShowPaypalModal(true);
-    } else {
-      // Direct UPI or COD
-      const newId = createOrder(orderPayload);
-      setCreatedOrderId(newId);
-      setStep(3);
-      clearCart();
+    // Retrying an online payment for the same cart reuses the order already created
+    if (paymentMethod === 'razorpay' && pendingPayment && pendingPayment.signature === checkoutSignature()) {
+      openRazorpay(pendingPayment);
+      return;
     }
-  };
 
-  // Process PayPal Approval
-  const handleApprovePaypal = () => {
-    const payId = `PAYID-${Math.random().toString(36).substring(2, 10).toUpperCase()}`;
-    setLastPaymentId(payId);
+    try {
+      const result = await callFunction('placeOrder', {
+        items: cart.map(i => ({ id: i.id, qty: i.qty, variant: i.variant || null, type: i.type || 'buy' })),
+        couponCode: appliedCoupon?.code || null,
+        customer: { name: shippingName, phone: shippingPhone, email: shippingEmail },
+        shippingAddress: { address: shippingAddress, city: shippingCity, pincode: shippingPincode },
+        gstDetails: isGstEnabled ? { companyName: gstCompanyName, gstNumber } : null,
+        paymentMethod
+      }, { limitedUse: true });
 
-    const orderPayload = {
-      customerName: shippingName,
-      customerEmail: `${shippingName.toLowerCase().replace(/\s+/g, '')}@gmail.com`,
-      customerPhone: shippingPhone,
-      items: cart,
-      subtotal: cartSubtotal,
-      depositTotal: 0,
-      discountAmount: discountVal,
-      shippingFee,
-      total: cartTotal,
-      paymentMethod: 'paypal',
-      paymentStatus: 'paid',
-      paypalTransactionId: payId,
-      status: 'pending',
-      shippingAddress: {
-        name: shippingName,
-        phone: shippingPhone,
-        address: shippingAddress,
-        city: shippingCity,
-        pincode: shippingPincode
-      },
-      orderType: 'buy',
-      gstDetails: isGstEnabled ? { companyName: gstCompanyName, gstNumber } : null
-    };
+      if (paymentMethod !== 'razorpay') {
+        completeOrder(result.order);
+        setIsProcessingPayment(false);
+        return;
+      }
 
-    const newId = createOrder(orderPayload);
-    setCreatedOrderId(newId);
-    setShowPaypalModal(false);
-    setStep(3);
-    clearCart();
+      if (Math.abs((result.total || 0) - cartTotal) >= 0.01) {
+        showToast?.(`Prices were updated: your order total is ₹${Number(result.total).toLocaleString('en-IN')}.`, 'info', 6000);
+      }
+
+      const payment = { ...result, signature: checkoutSignature() };
+      setPendingPayment(payment);
+      openRazorpay(payment);
+    } catch (err) {
+      setIsProcessingPayment(false);
+      // App Check failures come back as 'unauthenticated' (placeOrder itself needs no sign-in)
+      showError(err?.code === 'functions/unauthenticated'
+        ? 'Our security check could not confirm this browser. Please refresh the page and try again.'
+        : (err?.message || 'Could not place your order. Please try again.'));
+    }
   };
 
   // 1-CLICK PDF GST TAX INVOICE PRINT / DOWNLOAD GENERATOR
   const handlePrintInvoice = () => {
+    const inv = placedOrder;
+    if (!inv) return;
+    const esc = (v) => String(v ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    const money = (v) => Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const printWindow = window.open('', '_blank');
-    const invoiceDate = new Date().toISOString().split('T')[0];
-    const cgstVal = (cartTotal * 0.06).toFixed(2);
-    const sgstVal = (cartTotal * 0.06).toFixed(2);
-    const netTaxable = (cartTotal * 0.88).toFixed(2);
+    if (!printWindow) return;
+    const invoiceDate = (inv.createdAt || new Date().toISOString()).split('T')[0];
+    const cgstVal = (inv.total * 0.06).toFixed(2);
+    const sgstVal = (inv.total * 0.06).toFixed(2);
+    const netTaxable = (inv.total * 0.88).toFixed(2);
+    const isPaid = inv.paymentStatus === 'paid';
+    const methodLabel = { razorpay: 'RAZORPAY (ONLINE)', cod: 'CASH ON DELIVERY', upi: 'DIRECT UPI' }[inv.paymentMethod] || String(inv.paymentMethod || '').toUpperCase();
 
     printWindow.document.write(`
       <html>
         <head>
-          <title>GST Tax Invoice - ${createdOrderId}</title>
+          <title>GST Tax Invoice - ${esc(inv.invoiceNumber || inv.id)}</title>
           <style>
             body { font-family: 'Segoe UI', Arial, sans-serif; padding: 30px; color: #1e293b; line-height: 1.5; }
             .invoice-card { border: 2px solid #0d9488; border-radius: 12px; padding: 25px; max-width: 800px; margin: 0 auto; }
@@ -360,7 +386,8 @@ export default function CartCheckout() {
               </div>
               <div style="text-align: right;">
                 <h2 style="margin: 0; color: #0d9488;">TAX INVOICE</h2>
-                <div style="font-size: 13px; margin-top: 6px;">Invoice No: <strong>${createdOrderId}</strong></div>
+                <div style="font-size: 13px; margin-top: 6px;">Invoice No: <strong>${esc(inv.invoiceNumber || inv.id)}</strong></div>
+                <div style="font-size: 13px;">Order: ${esc(inv.id)}</div>
                 <div style="font-size: 13px;">Date: ${invoiceDate}</div>
                 <div style="font-size: 13px;">Place of Supply: Tamil Nadu (33)</div>
               </div>
@@ -369,22 +396,22 @@ export default function CartCheckout() {
             <div class="grid">
               <div class="panel">
                 <h4>BILLED TO (RECIPIENT)</h4>
-                <div><strong>${shippingName}</strong></div>
-                <div>${shippingAddress}</div>
-                <div>${shippingCity} - ${shippingPincode}</div>
-                <div>Phone: ${shippingPhone}</div>
+                <div><strong>${esc(inv.shippingAddress?.name || inv.customerName)}</strong></div>
+                <div>${esc(inv.shippingAddress?.address)}</div>
+                <div>${esc(inv.shippingAddress?.city)} - ${esc(inv.shippingAddress?.pincode)}</div>
+                <div>Phone: ${esc(inv.customerPhone)}</div>
               </div>
               <div class="panel">
                 <h4>GST & PAYMENT SUMMARY</h4>
-                ${isGstEnabled ? `
-                  <div>Company: <strong>${gstCompanyName}</strong></div>
-                  <div>GSTIN: <strong>${gstNumber}</strong></div>
+                ${inv.gstDetails ? `
+                  <div>Company: <strong>${esc(inv.gstDetails.companyName)}</strong></div>
+                  <div>GSTIN: <strong>${esc(inv.gstDetails.gstNumber)}</strong></div>
                 ` : `
                   <div>Customer Type: B2C End Consumer</div>
                 `}
-                <div>Payment Method: <strong>${paymentMethod.toUpperCase()}</strong></div>
-                <div>Payment Status: <span style="color: green; font-weight: bold;">PAID / VERIFIED</span></div>
-                ${lastPaymentId ? `<div>Txn Ref: <strong>${lastPaymentId}</strong></div>` : ''}
+                <div>Payment Method: <strong>${esc(methodLabel)}</strong></div>
+                <div>Payment Status: <span style="color: ${isPaid ? 'green' : '#b45309'}; font-weight: bold;">${isPaid ? 'PAID / VERIFIED' : 'PAYMENT DUE'}</span></div>
+                ${inv.razorpayPaymentId ? `<div>Txn Ref: <strong>${esc(inv.razorpayPaymentId)}</strong></div>` : ''}
               </div>
             </div>
 
@@ -400,14 +427,14 @@ export default function CartCheckout() {
                 </tr>
               </thead>
               <tbody>
-                ${cart.map((item, idx) => `
+                ${(inv.items || []).map((item, idx) => `
                   <tr>
                     <td>${idx + 1}</td>
-                    <td><strong>${item.title}</strong></td>
+                    <td><strong>${esc(item.title)}</strong>${item.variant ? ` (${esc(item.variant)})` : ''}</td>
                     <td>9021.10</td>
-                    <td>${item.qty}</td>
-                    <td>₹${item.price.toLocaleString('en-IN')}.00</td>
-                    <td>₹${(item.price * item.qty).toLocaleString('en-IN')}.00</td>
+                    <td>${esc(item.qty)}</td>
+                    <td>₹${money(item.price)}</td>
+                    <td>₹${money(item.lineTotal ?? item.price * item.qty)}</td>
                   </tr>
                 `).join('')}
               </tbody>
@@ -417,8 +444,9 @@ export default function CartCheckout() {
               <div><span>Taxable Amount:</span> <span>₹${netTaxable}</span></div>
               <div><span>CGST (6%):</span> <span>₹${cgstVal}</span></div>
               <div><span>SGST (6%):</span> <span>₹${sgstVal}</span></div>
-              <div><span>Freight / Shipping:</span> <span>₹${shippingFee}.00</span></div>
-              <div class="grand-total"><span>Grand Total:</span> <span>₹${cartTotal.toLocaleString('en-IN')}.00</span></div>
+              ${inv.discountAmount ? `<div><span>Discount${inv.couponCode ? ` (${esc(inv.couponCode)})` : ''}:</span> <span>-₹${money(inv.discountAmount)}</span></div>` : ''}
+              <div><span>Freight / Shipping:</span> <span>₹${money(inv.shippingFee)}</span></div>
+              <div class="grand-total"><span>Grand Total:</span> <span>₹${money(inv.total)}</span></div>
             </div>
 
             <div class="stamp">
@@ -440,9 +468,10 @@ export default function CartCheckout() {
 
   // Launch WhatsApp Message Alert
   const handleOpenWhatsAppAlert = () => {
-    const rawPhone = shippingPhone.replace(/[^0-9]/g, '');
+    if (!placedOrder) return;
+    const rawPhone = String(placedOrder.customerPhone || shippingPhone).replace(/[^0-9]/g, '');
     const formattedPhone = rawPhone.startsWith('91') ? rawPhone : `91${rawPhone}`;
-    const text = `📦 AeonCare Order Alert: Hi ${shippingName}! Your order #${createdOrderId} (₹${cartTotal.toLocaleString('en-IN')}) has been received & confirmed. Invoice & delivery updates will be sent here!`;
+    const text = `📦 AeonCare Order Alert: Hi ${placedOrder.customerName}! Your order #${placedOrder.id} (₹${Number(placedOrder.total).toLocaleString('en-IN')}) has been received & confirmed. Invoice & delivery updates will be sent here!`;
     const url = `https://wa.me/${formattedPhone}?text=${encodeURIComponent(text)}`;
     window.open(url, '_blank');
   };
@@ -601,6 +630,11 @@ export default function CartCheckout() {
               </div>
 
               <div className="form-group" style={{ marginBottom: '1rem' }}>
+                <label className="form-label">Email (for order updates)</label>
+                <input type="email" className="form-input" value={shippingEmail} onChange={(e) => setShippingEmail(e.target.value)} placeholder="you@example.com" />
+              </div>
+
+              <div className="form-group" style={{ marginBottom: '1rem' }}>
                 <label className="form-label">Street Address *</label>
                 <input type="text" className="form-input" required value={shippingAddress} onChange={(e) => setShippingAddress(e.target.value)} placeholder="Flat/House No, Street, Area" />
               </div>
@@ -612,10 +646,17 @@ export default function CartCheckout() {
                 </div>
                 <div className="form-group" style={{ marginBottom: 0 }}>
                   <label className="form-label">Pincode</label>
-                  <input type="text" className="form-input" value={shippingPincode} onChange={(e) => setShippingPincode(e.target.value)} />
+                  <input type="text" inputMode="numeric" maxLength={6} className="form-input" required value={shippingPincode} onChange={(e) => setShippingPincode(e.target.value.replace(/\D/g, ''))} />
                 </div>
               </div>
             </div>
+
+            {authUser && (
+              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem', cursor: 'pointer', marginTop: '-0.5rem' }}>
+                <input type="checkbox" checked={saveAddress} onChange={(e) => setSaveAddress(e.target.checked)} />
+                Save this address to my account
+              </label>
+            )}
 
             {/* B2B GST Invoice Details Card */}
             <div className="card" style={{ padding: '1.25rem' }}>
@@ -657,28 +698,10 @@ export default function CartCheckout() {
                       <input type="radio" name="payment" checked={paymentMethod === 'razorpay'} onChange={() => setPaymentMethod('razorpay')} />
                       <div>
                         <strong style={{ display: 'block', fontSize: '0.95rem' }}>Razorpay Online (UPI, Cards, Netbanking)</strong>
-                        <span style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))' }}>Instant approval via official Razorpay SDK</span>
+                        <span style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))' }}>Secure payment, confirmed instantly</span>
                       </div>
                     </div>
                     <span style={{ fontSize: '0.75rem', backgroundColor: '#3b82f6', color: '#fff', padding: '2px 8px', borderRadius: '4px', fontWeight: '700' }}>RAZORPAY</span>
-                  </label>
-                )}
-
-                {/* PayPal Option */}
-                {storeSettings?.enablePayPal && (
-                  <label style={{
-                    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                    padding: '1rem', border: `2px solid ${paymentMethod === 'paypal' ? 'hsl(var(--primary))' : 'hsl(var(--border))'}`,
-                    borderRadius: '8px', cursor: 'pointer', backgroundColor: paymentMethod === 'paypal' ? 'hsl(var(--secondary))' : 'transparent'
-                  }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                      <input type="radio" name="payment" checked={paymentMethod === 'paypal'} onChange={() => setPaymentMethod('paypal')} />
-                      <div>
-                        <strong style={{ display: 'block', fontSize: '0.95rem' }}>PayPal Express (Global Credit/Debit Cards)</strong>
-                        <span style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))' }}>Pay safely via PayPal Sandbox / Express</span>
-                      </div>
-                    </div>
-                    <span style={{ fontSize: '0.75rem', backgroundColor: '#003087', color: '#fff', padding: '2px 8px', borderRadius: '4px', fontWeight: '700' }}>PAYPAL</span>
                   </label>
                 )}
 
@@ -693,7 +716,7 @@ export default function CartCheckout() {
                       <input type="radio" name="payment" checked={paymentMethod === 'upi'} onChange={() => setPaymentMethod('upi')} />
                       <div>
                         <strong style={{ display: 'block', fontSize: '0.95rem' }}>Direct UPI App Payment ({storeSettings?.upiId})</strong>
-                        <span style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))' }}>Google Pay, PhonePe, Paytm QR code</span>
+                        <span style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))' }}>Pay by UPI app; our team confirms the payment before dispatch</span>
                       </div>
                     </div>
                     <span style={{ fontSize: '0.75rem', backgroundColor: '#10b981', color: '#fff', padding: '2px 8px', borderRadius: '4px', fontWeight: '700' }}>UPI</span>
@@ -732,7 +755,7 @@ export default function CartCheckout() {
             </div>
 
             <div style={{ fontSize: '0.8rem', color: 'hsl(var(--text-muted))', marginBottom: '1.25rem', lineHeight: '1.4' }}>
-              Includes 12% GST tax breakdown & free doorstep delivery setup in Chennai.
+              Prices include GST. The final amount is confirmed securely before payment.
             </div>
 
             <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem' }}>
@@ -743,7 +766,7 @@ export default function CartCheckout() {
                 disabled={isProcessingPayment}
                 style={{ flex: 2, padding: '0.75rem', fontWeight: '700' }}
               >
-                {isProcessingPayment ? 'Connecting Gateway...' : paymentMethod === 'razorpay' ? 'Pay via Razorpay' : 'Place Order'}
+                {isProcessingPayment ? 'Processing…' : paymentMethod === 'razorpay' ? 'Pay Securely' : 'Place Order'}
               </button>
             </div>
           </div>
@@ -757,8 +780,15 @@ export default function CartCheckout() {
           <CheckCircle2 size={64} style={{ color: 'hsl(var(--success))', margin: '0 auto 1rem' }} />
           <h2 style={{ fontSize: '1.75rem', fontWeight: '800', color: 'hsl(var(--primary))' }}>Order Placed Successfully!</h2>
           <p style={{ color: 'hsl(var(--text-muted))', fontSize: '0.95rem', marginBottom: '1.5rem' }}>
-            Thank you, <strong>{shippingName}</strong>. Your order ID is <strong style={{ color: 'hsl(var(--primary))' }}>#{createdOrderId}</strong>.
+            Thank you, <strong>{placedOrder?.customerName || shippingName}</strong>. Your order ID is <strong style={{ color: 'hsl(var(--primary))' }}>#{createdOrderId}</strong>.
           </p>
+          {placedOrder && placedOrder.paymentStatus !== 'paid' && (
+            <p style={{ color: '#b45309', fontSize: '0.9rem', marginTop: '-0.75rem', marginBottom: '1.5rem' }}>
+              {placedOrder.paymentMethod === 'cod'
+                ? `Please keep ₹${Number(placedOrder.total).toLocaleString('en-IN')} ready to pay on delivery.`
+                : `Please pay ₹${Number(placedOrder.total).toLocaleString('en-IN')} to ${storeSettings?.upiId || 'our UPI ID'} with order number ${createdOrderId} in the note. We will confirm it before dispatch.`}
+            </p>
+          )}
 
           {/* Action buttons: Print GST Invoice & WhatsApp Alert */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', maxWidth: '420px', margin: '0 auto 1.5rem' }}>
@@ -780,47 +810,6 @@ export default function CartCheckout() {
           </div>
 
           <button className="btn btn-ghost" onClick={() => setStep(1)}>Return to Home</button>
-        </div>
-      )}
-
-      {/* PAYPAL EXPRESS SANDBOX MODAL */}
-      {showPaypalModal && (
-        <div style={{
-          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-          backgroundColor: 'rgba(15, 23, 42, 0.65)', backdropFilter: 'blur(4px)',
-          zIndex: 1200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem'
-        }}>
-          <div className="card animate-fade-in" style={{ backgroundColor: '#ffffff', maxWidth: '480px', width: '100%', borderRadius: '16px', padding: '1.75rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.75rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <span style={{ backgroundColor: '#003087', color: '#fff', fontWeight: '900', padding: '2px 8px', borderRadius: '4px', fontSize: '0.85rem' }}>PayPal</span>
-                <strong style={{ fontSize: '1rem', color: '#1e293b' }}>Express Sandbox Checkout</strong>
-              </div>
-              <button type="button" onClick={() => setShowPaypalModal(false)} style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#64748b' }}>
-                <X size={20} />
-              </button>
-            </div>
-
-            <div style={{ backgroundColor: '#f8fafc', padding: '1rem', borderRadius: '8px', border: '1px solid #cbd5e1', marginBottom: '1.25rem', fontSize: '0.85rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.35rem' }}>
-                <span>Order Subtotal:</span>
-                <strong>₹{cartTotal.toLocaleString('en-IN')}.00 INR</strong>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#0d9488', fontWeight: '700' }}>
-                <span>USD Conversion:</span>
-                <strong>${(cartTotal / 83).toFixed(2)} USD</strong>
-              </div>
-            </div>
-
-            <button 
-              type="button" 
-              className="btn btn-primary"
-              onClick={handleApprovePaypal}
-              style={{ width: '100%', backgroundColor: '#0070ba', borderColor: '#0070ba', fontWeight: '800', padding: '0.85rem' }}
-            >
-              Approve & Pay ${(cartTotal / 83).toFixed(2)} USD via PayPal
-            </button>
-          </div>
         </div>
       )}
 

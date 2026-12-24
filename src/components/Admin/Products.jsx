@@ -1016,7 +1016,7 @@ export default function Products() {
                 
                 <div style={{ marginBottom: '1.5rem', backgroundColor: '#f8fafc', padding: '0.75rem', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
                   <div style={{ color: '#5f6368', fontSize: '11px', marginBottom: '2px' }}>
-                    https://{storeSettings?.domain || 'store.com'}/products/{seoSlug || 'product-handle'}
+                    https://{storeSettings?.domain || 'health-care-ecommerce.vercel.app'}/products/{seoSlug || 'product-handle'}
                   </div>
                   <h5 style={{ color: '#1a0dab', fontSize: '15px', fontWeight: 'normal', margin: 0 }}>
                     {seoTitle || title || 'Product Title Preview'}

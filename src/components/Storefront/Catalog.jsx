@@ -57,6 +57,14 @@ export default function Catalog({ selectedProductId, setSelectedProductId, initi
     };
   }, [setSelectedProductId]);
 
+  // Tell the app (URL bar, navbar, SEO) which collection is showing, including changes made
+  // with this page's own filters
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    window.__pendingCategory = selectedCategory;
+    window.dispatchEvent(new CustomEvent('catalogCategoryChanged', { detail: selectedCategory }));
+  }, [selectedCategory]);
+
   // Sync search input if passed as prop
   useEffect(() => {
     if (initialSearchVal) {

@@ -4,7 +4,7 @@ import { Shield, Users, Activity, Lock, CheckCircle2, XCircle, UserPlus, Clock, 
 
 export default function RolesSettings() {
   const { 
-    userRole, setUserRole, 
+    userRole, authUser,
     approvedStaff, pendingRequests, 
     approveStaffRequest, rejectStaffRequest, removeApprovedStaff 
   } = useContext(AppContext);
@@ -93,7 +93,7 @@ export default function RolesSettings() {
                       {req.email}
                     </div>
                     <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '2px' }}>
-                      Requested access on {req.requestedAt}
+                      Requested access on {req.requestedAt ? new Date(req.requestedAt).toLocaleString() : '—'}
                     </div>
                   </div>
 
@@ -140,18 +140,18 @@ export default function RolesSettings() {
         {/* Left Side: Role Definitions & Active Session */}
         <div className="card" style={{ backgroundColor: 'white', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '1.5rem' }}>
           <h3 style={{ fontSize: '1.1rem', fontWeight: '800', marginBottom: '1.25rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-            <Shield size={20} style={{ color: '#2563eb' }} /> Active Staff Role
+            <Shield size={20} style={{ color: '#2563eb' }} /> Staff Roles
           </h3>
+          <p style={{ fontSize: '0.8rem', color: '#64748b', margin: '-0.75rem 0 1rem' }}>
+            Your role is assigned by a Super Admin and enforced by the database security rules.
+          </p>
           
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '1rem' }}>
             {rolesList.map(r => {
               const isSelected = userRole === r.name;
               return (
-                <button
+                <div
                   key={r.name}
-                  onClick={() => {
-                    setUserRole(r.name);
-                  }}
                   style={{
                     display: 'flex',
                     flexDirection: 'column',
@@ -163,16 +163,16 @@ export default function RolesSettings() {
                     borderRadius: '8px',
                     width: '100%',
                     textAlign: 'left',
-                    cursor: 'pointer'
+                    boxSizing: 'border-box'
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem' }}>
                     <span style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: r.color }}></span>
                     <strong style={{ fontSize: '0.9rem', color: isSelected ? r.color : '#1e293b' }}>{r.name}</strong>
-                    {isSelected && <span style={{ fontSize: '0.65rem', fontWeight: '800', color: r.color, textTransform: 'uppercase', border: '1px solid', padding: '0px 4px', borderRadius: '4px', borderColor: r.color }}>Active Session</span>}
+                    {isSelected && <span style={{ fontSize: '0.65rem', fontWeight: '800', color: r.color, textTransform: 'uppercase', border: '1px solid', padding: '0px 4px', borderRadius: '4px', borderColor: r.color }}>Your Role</span>}
                   </div>
                   <p style={{ fontSize: '0.75rem', color: '#64748b', lineHeight: '1.4', margin: 0 }}>{r.desc}</p>
-                </button>
+                </div>
               );
             })}
           </div>
@@ -211,6 +211,7 @@ export default function RolesSettings() {
                     </div>
                   </div>
 
+                  {staff.email !== authUser?.email?.toLowerCase() && (
                   <button
                     onClick={() => removeApprovedStaff(staff.email)}
                     style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#ef4444', padding: '4px' }}
@@ -218,6 +219,7 @@ export default function RolesSettings() {
                   >
                     <Trash2 size={16} />
                   </button>
+                  )}
                 </div>
               ))}
             </div>
@@ -296,10 +298,10 @@ export function RoleAccessWrapper({ children, allowedRoles, currentRole }) {
         </div>
         <h2 style={{ fontSize: '1.25rem', fontWeight: '800', marginBottom: '0.5rem' }}>Access Denied</h2>
         <p style={{ fontSize: '0.85rem', color: 'hsl(var(--text-muted))', marginBottom: '1.5rem', lineHeight: '1.5' }}>
-          Your current session active role (<strong>{currentRole}</strong>) does not have scoped authorization to inspect or write data to this panel.
+          Your role (<strong>{currentRole || 'none'}</strong>) does not have scoped authorization to inspect or write data to this panel.
         </p>
         <div style={{ fontSize: '0.8rem', color: 'hsl(var(--primary))', fontWeight: '600' }}>
-          Contact Super Admin or switch active roles under "Roles Settings" to request clearance.
+          Ask a Super Admin to change your role if you need access to this panel.
         </div>
       </div>
     );

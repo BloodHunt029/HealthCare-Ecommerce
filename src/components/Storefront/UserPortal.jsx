@@ -1,13 +1,43 @@
 import React, { useContext, useState } from 'react';
 import { AppContext } from '../../context/AppContext';
-import { ShoppingBag, MapPin, Heart, History, RefreshCw, Plus, Trash2, Edit3, CheckCircle2, X } from 'lucide-react';
+import { ShoppingBag, MapPin, Heart, History, RefreshCw, Plus, Trash2, Edit3, CheckCircle2, X, UserCircle, LogOut } from 'lucide-react';
+import CustomerAuth from './CustomerAuth';
+
+// Customer-facing wording for order and payment states
+const STATUS_LABELS = {
+  awaiting_payment: 'Awaiting payment', pending: 'Confirmed', processing: 'Processing', shipped: 'Shipped',
+  delivered: 'Delivered', fulfilled: 'Completed', cancelled: 'Cancelled'
+};
+const PAYMENT_LABELS = {
+  paid: 'Paid', pending: 'Payment due', awaiting_payment: 'Not paid', failed: 'Payment failed',
+  expired: 'Payment not completed', refunded: 'Refunded', partially_refunded: 'Partly refunded'
+};
+const money = (v) => Number(v || 0).toLocaleString('en-IN');
 
 export default function UserPortal({ setSelectedProductId, setActiveTab, toggleCartOpen }) {
   const { 
-    orders, addToCart, products, 
+    myOrders, addToCart, products, 
     userAddresses, addUserAddress, updateUserAddress, deleteUserAddress, 
-    wishlist, toggleWishlist 
+    wishlist, toggleWishlist,
+    authUser, authLoading, customerProfile, updateCustomerProfile, signOutStaff, showToast
   } = useContext(AppContext);
+  const orders = myOrders || [];
+  const displayName = customerProfile?.name || authUser?.displayName || authUser?.email || 'Guest';
+
+  // Profile form (signed-in customers)
+  const [profileName, setProfileName] = useState('');
+  const [profilePhone, setProfilePhone] = useState('');
+  React.useEffect(() => {
+    setProfileName(customerProfile?.name || authUser?.displayName || '');
+    setProfilePhone(customerProfile?.phone || '');
+  }, [customerProfile?.name, customerProfile?.phone, authUser?.displayName]);
+
+  const handleSaveProfile = (e) => {
+    e.preventDefault();
+    updateCustomerProfile({ name: profileName, phone: profilePhone })
+      .then(() => showToast('Profile saved.'))
+      .catch(() => showToast('Error: could not save your profile. Please try again.', 'error'));
+  };
 
   const [activeSubTab, setActiveSubTab] = useState('orders'); // orders | addresses | wishlist
   const [successMsg, setSuccessMsg] = useState('');
@@ -44,11 +74,11 @@ export default function UserPortal({ setSelectedProductId, setActiveTab, toggleC
 
   const handleOpenAddAddress = () => {
     setEditingAddressId(null);
-    setAddrName('Sanjay Kumar');
-    setAddrPhone('+91 98401 23456');
+    setAddrName(customerProfile?.name || authUser?.displayName || '');
+    setAddrPhone(customerProfile?.phone || '');
     setAddrStreet('');
     setAddrCity('Chennai');
-    setAddrPincode('600089');
+    setAddrPincode('');
     setAddrIsDefault(userAddresses.length === 0);
     setShowAddressModal(true);
   };
@@ -105,10 +135,11 @@ export default function UserPortal({ setSelectedProductId, setActiveTab, toggleC
         <aside className="card" style={{ padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
           <div style={{ padding: '0.75rem 1rem', borderBottom: '1px solid hsl(var(--border))', marginBottom: '0.5rem' }}>
             <h3 style={{ fontSize: '0.95rem', fontWeight: '800', margin: 0 }}>My Account</h3>
-            <span style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))' }}>Sanjay Kumar</span>
+            <span style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))', wordBreak: 'break-all' }}>{displayName}</span>
           </div>
 
           {[
+            ...(authUser ? [{ id: 'profile', label: 'My Profile', icon: <UserCircle size={16} /> }] : []),
             { id: 'orders', label: 'Order History', icon: <History size={16} /> },
             { id: 'addresses', label: `Saved Addresses (${userAddresses.length})`, icon: <MapPin size={16} /> },
             { id: 'wishlist', label: `My Wishlist (${wishlist.length})`, icon: <Heart size={16} /> }
@@ -135,6 +166,15 @@ export default function UserPortal({ setSelectedProductId, setActiveTab, toggleC
               {tab.label}
             </button>
           ))}
+
+          {authUser && (
+            <button
+              onClick={() => { signOutStaff(); setActiveSubTab('orders'); }}
+              style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.75rem 1rem', borderRadius: '8px', fontSize: '0.85rem', fontWeight: '600', color: 'hsl(var(--text-muted))', background: 'transparent', border: 'none', cursor: 'pointer', borderTop: '1px solid hsl(var(--border))', marginTop: '0.5rem' }}
+            >
+              <LogOut size={16} /> Sign out
+            </button>
+          )}
         </aside>
 
         {/* Right Side Content Drawer */}
@@ -145,9 +185,39 @@ export default function UserPortal({ setSelectedProductId, setActiveTab, toggleC
             </div>
           )}
 
+          {!authUser && !authLoading && (
+            <div style={{ marginBottom: '2rem' }}>
+              <CustomerAuth subtitle="Sign in to see all your orders on any device, save addresses and keep your wishlist. You can also check out as a guest." />
+            </div>
+          )}
+
+          {activeSubTab === 'profile' && authUser && (
+            <form onSubmit={handleSaveProfile} className="card" style={{ padding: '1.5rem', maxWidth: '480px' }}>
+              <h2 style={{ fontSize: '1.5rem', fontWeight: '800', marginBottom: '1.25rem' }}>My Profile</h2>
+              <div className="form-group">
+                <label className="form-label">Email</label>
+                <input className="form-input" value={authUser.email || ''} disabled />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Full name</label>
+                <input className="form-input" value={profileName} onChange={e => setProfileName(e.target.value)} maxLength={100} />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Mobile number</label>
+                <input className="form-input" type="tel" value={profilePhone} onChange={e => setProfilePhone(e.target.value)} maxLength={20} placeholder="9840123456" />
+              </div>
+              <button type="submit" className="btn btn-primary">Save profile</button>
+            </form>
+          )}
+
           {activeSubTab === 'orders' && (
             <div>
-              <h2 style={{ fontSize: '1.5rem', fontWeight: '800', marginBottom: '1.5rem' }}>Your Orders</h2>
+              <h2 style={{ fontSize: '1.5rem', fontWeight: '800', marginBottom: authUser ? '1.5rem' : '0.35rem' }}>Your Orders</h2>
+              {!authUser && (
+                <p style={{ color: 'hsl(var(--text-muted))', fontSize: '0.85rem', marginBottom: '1.25rem' }}>
+                  Showing orders placed on this device. Sign in to see orders placed while signed in on any device.
+                </p>
+              )}
               {orders.length === 0 ? (
                 <p style={{ color: 'hsl(var(--text-muted))' }}>No past orders found.</p>
               ) : (
@@ -162,23 +232,23 @@ export default function UserPortal({ setSelectedProductId, setActiveTab, toggleC
                           <div style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))' }}>Placed on {order.date}</div>
                         </div>
                         <div style={{ textAlign: 'right' }}>
-                          <span className={`badge ${order.status === 'fulfilled' ? 'badge-success' : 'badge-warning'}`} style={{ marginRight: '6px' }}>
-                            {order.status}
+                          <span className={`badge ${['fulfilled', 'delivered'].includes(order.status) ? 'badge-success' : 'badge-warning'}`} style={{ marginRight: '6px' }}>
+                            {STATUS_LABELS[order.status] || order.status}
                           </span>
-                          <span className="badge badge-primary">{order.paymentStatus}</span>
+                          <span className="badge badge-primary">{PAYMENT_LABELS[order.paymentStatus] || order.paymentStatus}</span>
                         </div>
                       </div>
 
                       {/* Items row */}
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                        {order.items.map((item, i) => (
+                        {(order.items || []).map((item, i) => (
                           <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
                             <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
                               <img src={item.image} alt={item.title} style={{ width: '44px', height: '44px', objectFit: 'cover', borderRadius: '6px' }} />
                               <div>
                                 <h4 style={{ fontSize: '0.85rem', fontWeight: '700', margin: 0 }}>{item.title}</h4>
                                 <span style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))' }}>
-                                  Qty: {item.qty} × ₹{item.price.toLocaleString('en-IN')}
+                                  Qty: {item.qty} × ₹{money(item.price)}
                                 </span>
                               </div>
                             </div>
@@ -188,7 +258,7 @@ export default function UserPortal({ setSelectedProductId, setActiveTab, toggleC
                               <button className="btn btn-secondary" style={{ padding: '0.35rem 0.65rem', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }} onClick={() => handleReorder(item)}>
                                 <RefreshCw size={12} /> Fast Reorder
                               </button>
-                              <strong style={{ fontSize: '0.9rem' }}>₹{(item.price * item.qty).toLocaleString('en-IN')}</strong>
+                              <strong style={{ fontSize: '0.9rem' }}>₹{money(item.lineTotal ?? (Number(item.price) || 0) * (Number(item.qty) || 0))}</strong>
                             </div>
                           </div>
                         ))}
@@ -196,8 +266,8 @@ export default function UserPortal({ setSelectedProductId, setActiveTab, toggleC
 
                       {/* Total row */}
                       <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid hsl(var(--border))', marginTop: '1rem', paddingTop: '0.75rem', fontSize: '0.85rem', color: 'hsl(var(--text-muted))' }}>
-                        <span>Total Items Paid:</span>
-                        <strong style={{ color: 'hsl(var(--text-main))', fontSize: '1rem' }}>₹{order.total.toLocaleString('en-IN')}</strong>
+                        <span>Order total{order.invoiceNumber ? ` · Invoice ${order.invoiceNumber}` : ''}</span>
+                        <strong style={{ color: 'hsl(var(--text-main))', fontSize: '1rem' }}>₹{money(order.total)}</strong>
                       </div>
 
                     </div>
@@ -267,7 +337,7 @@ export default function UserPortal({ setSelectedProductId, setActiveTab, toggleC
                           onClick={() => { setSelectedProductId(p.id); setActiveTab('catalog'); }}
                         />
                         <h4 style={{ fontSize: '0.85rem', fontWeight: '700', marginBottom: '0.5rem', lineHeight: '1.3' }}>{p.title}</h4>
-                        <div style={{ fontSize: '0.95rem', fontWeight: '800', color: 'hsl(var(--primary))', marginBottom: '0.75rem' }}>₹{p.price.toLocaleString('en-IN')}</div>
+                        <div style={{ fontSize: '0.95rem', fontWeight: '800', color: 'hsl(var(--primary))', marginBottom: '0.75rem' }}>₹{money(p.price)}</div>
                       </div>
 
                       <div style={{ display: 'flex', gap: '0.5rem' }}>

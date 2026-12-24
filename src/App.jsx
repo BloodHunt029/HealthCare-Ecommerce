@@ -10,6 +10,9 @@ import BlogFAQ from './components/Storefront/BlogFAQ';
 import UserPortal from './components/Storefront/UserPortal';
 import SEOManager from './components/Storefront/SEOManager';
 import RequestCallbackWidget from './components/Storefront/RequestCallbackWidget';
+import OrderTracking from './components/Storefront/OrderTracking';
+import LegalPage from './components/Storefront/LegalPage';
+import { parsePath, pathFor, findProductBySlug, findCategoryBySlug, LEGAL_PAGES } from './routing';
 
 // Admin Imports
 import Dashboard from './components/Admin/Dashboard';
@@ -33,7 +36,7 @@ import {
 } from 'lucide-react';
 
 function AppContent() {
-  const { layout, storeSettings, userRole, orders, trackPageView } = useContext(AppContext);
+  const { layout, storeSettings, userRole, orders, products, trackPageView, authUser, authLoading, staffRecordLoading, isStaff, signOutStaff } = useContext(AppContext);
   
   // Live Storefront Preview Modal State
   const [showLivePreviewModal, setShowLivePreviewModal] = useState(false);
@@ -49,46 +52,157 @@ function AppContent() {
 
   const setViewMode = (mode) => {
     setViewModeState(mode);
-    if (typeof window !== 'undefined') {
-      const targetPath = mode === 'admin' ? '/admin' : '/';
-      if (window.location.pathname !== targetPath) {
-        window.history.pushState(null, '', targetPath);
-      }
+    // Entering the admin pushes /admin; returning to the store is written by the URL sync effect below
+    if (mode === 'admin' && typeof window !== 'undefined' && !window.location.pathname.toLowerCase().startsWith('/admin')) {
+      window.history.pushState(null, '', '/admin');
     }
   };
 
-  // Sync route on browser back/forward buttons
+  // Admin access comes from Firebase Auth + an approved healthcare_staff record (enforced by firestore.rules)
+  const isCheckingStaff = authLoading || (authUser?.emailVerified && staffRecordLoading);
+
+  const handleAdminSignOut = () => {
+    signOutStaff();
+    setActiveAdminTab('dashboard');
+  };
+
+  // ---------- Storefront URL routing (see src/routing.js) ----------
+  // The URL is parsed once on load and on back/forward; after that, view state is the source of
+  // truth and the URL is rewritten from it.
+  const initialRoute = React.useMemo(() => (typeof window === 'undefined' ? { tab: 'home' } : parsePath(window.location.pathname)), []);
+  const [activeTab, setActiveTab] = useState(initialRoute.tab); // home | catalog | services | blog | faq | userPortal | checkout | track | legal | notfound
+  const [trackOrderId, setTrackOrderId] = useState(initialRoute.orderId || '');
+  const [legalPage, setLegalPage] = useState(initialRoute.legalPage || null);
+  // Slugs from the URL that can't be resolved until products / collections have loaded
+  const [pendingProductSlug, setPendingProductSlug] = useState(initialRoute.productSlug || null);
+  const [pendingCollectionSlug, setPendingCollectionSlug] = useState(initialRoute.collectionSlug || null);
+  const [currentCategory, setCurrentCategory] = useState('All');
+  const navModeRef = React.useRef('replace'); // 'replace' for URL-driven changes, 'push' for clicks
+  const [activeAdminTab, setActiveAdminTab] = useState('dashboard'); // dashboard | orders | products | customers | marketing | discounts | storefront | roles
+  
+  const [selectedProductId, setSelectedProductId] = useState(null);
+
+  // Show a collection from the URL: Catalog reads window.__pendingCategory when it mounts and
+  // listens for selectCategory when already mounted
+  const showCategory = (name) => {
+    window.__pendingCategory = name;
+    setCurrentCategory(name);
+    window.dispatchEvent(new CustomEvent('selectCategory', { detail: name }));
+  };
+
+  const applyRoute = (route) => {
+    setActiveTab(route.tab);
+    setTrackOrderId(route.orderId || '');
+    setLegalPage(route.legalPage || null);
+    setPendingProductSlug(null);
+    setPendingCollectionSlug(null);
+    if (route.tab !== 'catalog') return;
+    if (route.productSlug) {
+      const product = findProductBySlug(products, route.productSlug);
+      if (product) setSelectedProductId(product.id);
+      else setPendingProductSlug(route.productSlug);
+      return;
+    }
+    setSelectedProductId(null);
+    if (route.collectionSlug) {
+      const name = findCategoryBySlug(route.collectionSlug, products, layout);
+      if (name) showCategory(name);
+      else setPendingCollectionSlug(route.collectionSlug);
+    } else {
+      showCategory('All');
+    }
+  };
+
+  /** Navigate to a storefront path, e.g. from footer links. */
+  const navigateTo = (path) => {
+    navModeRef.current = 'push';
+    applyRoute(parsePath(path));
+  };
+  const linkTo = (path) => ({
+    href: path,
+    onClick: (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return;
+      e.preventDefault();
+      navigateTo(path);
+    }
+  });
+
+  // Resolve the URL on first load
+  React.useEffect(() => {
+    if (initialRoute.tab === 'catalog') applyRoute(initialRoute);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Back / forward buttons
   React.useEffect(() => {
     const handlePopState = () => {
       if (window.location.pathname.toLowerCase().startsWith('/admin')) {
         setViewModeState('admin');
-      } else {
-        setViewModeState('storefront');
+        return;
       }
+      setViewModeState('storefront');
+      navModeRef.current = 'replace';
+      applyRoute(parsePath(window.location.pathname));
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
-
-  // Admin Authentication Session State
-  const [adminAuthSession, setAdminAuthSession] = useState(() => {
-    try {
-      const saved = localStorage.getItem('aeon_admin_session');
-      return saved ? JSON.parse(saved) : null;
-    } catch {
-      return null;
-    }
   });
 
-  const handleAdminSignOut = () => {
-    localStorage.removeItem('aeon_admin_session');
-    setAdminAuthSession(null);
-  };
+  // Products and collections load from Firestore after the first render: resolve pending slugs
+  // as data arrives, and give up (404) if they still don't match after a few seconds
+  React.useEffect(() => {
+    if (pendingProductSlug) {
+      const product = findProductBySlug(products, pendingProductSlug);
+      if (product) {
+        setSelectedProductId(product.id);
+        setPendingProductSlug(null);
+      }
+    }
+    if (pendingCollectionSlug) {
+      const name = findCategoryBySlug(pendingCollectionSlug, products, layout);
+      if (name) {
+        showCategory(name);
+        setPendingCollectionSlug(null);
+      }
+    }
+  }, [products, layout, pendingProductSlug, pendingCollectionSlug]);
 
-  const [activeTab, setActiveTab] = useState('home'); // home | catalog | services | blog | userPortal | checkout
-  const [activeAdminTab, setActiveAdminTab] = useState('dashboard'); // dashboard | orders | products | customers | marketing | discounts | storefront | roles
-  
-  const [selectedProductId, setSelectedProductId] = useState(null);
+  React.useEffect(() => {
+    if (!pendingProductSlug && !pendingCollectionSlug) return;
+    const timer = setTimeout(() => {
+      setPendingProductSlug(null);
+      setPendingCollectionSlug(null);
+      setActiveTab('notfound');
+    }, 6000);
+    return () => clearTimeout(timer);
+  }, [pendingProductSlug, pendingCollectionSlug]);
+
+  // Track which collection is showing
+  React.useEffect(() => {
+    const handle = (e) => setCurrentCategory(e.detail || 'All');
+    window.addEventListener('selectCategory', handle);
+    window.addEventListener('catalogCategoryChanged', handle);
+    return () => {
+      window.removeEventListener('selectCategory', handle);
+      window.removeEventListener('catalogCategoryChanged', handle);
+    };
+  }, []);
+
+  // Write the URL from the view state
+  React.useEffect(() => {
+    if (viewMode !== 'storefront' || pendingProductSlug || pendingCollectionSlug) return;
+    const product = selectedProductId ? products.find(p => p.id === selectedProductId) : null;
+    const path = pathFor({ tab: activeTab, product, productId: selectedProductId, category: currentCategory, layout, orderId: trackOrderId, legalPage });
+    const mode = navModeRef.current;
+    navModeRef.current = 'push';
+    if (!path || path === window.location.pathname) return;
+    if (mode === 'replace') {
+      window.history.replaceState(null, '', path);
+    } else {
+      window.history.pushState(null, '', path);
+      window.scrollTo(0, 0);
+    }
+  }, [viewMode, activeTab, selectedProductId, currentCategory, trackOrderId, legalPage, products, layout, pendingProductSlug, pendingCollectionSlug]);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isProductsMenuOpen, setIsProductsMenuOpen] = useState(true);
 
@@ -96,7 +210,7 @@ function AppContent() {
   React.useEffect(() => {
     if (viewMode === 'storefront') {
       if (activeTab === 'catalog' && selectedProductId) {
-        trackPageView?.('pdp', 'Product Details (PDP)', `/product/${selectedProductId}`);
+        trackPageView?.('pdp', 'Product Details (PDP)', window.location.pathname);
       } else {
         const tabInfo = layout.navigationTabs?.find(t => t.id === activeTab);
         const pageName = tabInfo ? tabInfo.label : (activeTab.charAt(0).toUpperCase() + activeTab.slice(1) + ' Page');
@@ -136,7 +250,7 @@ function AppContent() {
       {viewMode === 'storefront' ? (
         /* ================= STOREFRONT MODE ================= */
         <>
-          <SEOManager activeTab={activeTab} selectedProductId={selectedProductId} />
+          <SEOManager activeTab={activeTab} selectedProductId={selectedProductId} legalPage={legalPage} />
           <Navbar 
             activeTab={activeTab} 
             setActiveTab={setActiveTab} 
@@ -161,7 +275,9 @@ function AppContent() {
             )}
             
             {activeTab === 'catalog' && (
-              selectedProductId ? (
+              (pendingProductSlug || pendingCollectionSlug) && !selectedProductId ? (
+                <div style={{ padding: '4rem 1.5rem', textAlign: 'center', color: 'hsl(var(--text-muted))', flex: 1 }}>Loading…</div>
+              ) : selectedProductId ? (
                 <PDP 
                   productId={selectedProductId} 
                   setSelectedProductId={setSelectedProductId} 
@@ -190,6 +306,28 @@ function AppContent() {
             )}
 
             {activeTab === 'checkout' && <Checkout setActiveTab={setActiveTab} />}
+
+            {activeTab === 'track' && (
+              <OrderTracking
+                initialOrderId={trackOrderId}
+                onOrderIdChange={(id) => { navModeRef.current = 'replace'; setTrackOrderId(id); }}
+              />
+            )}
+
+            {activeTab === 'legal' && <LegalPage page={legalPage} onNavigate={navigateTo} />}
+
+            {activeTab === 'notfound' && (
+              <div style={{ maxWidth: '640px', margin: '0 auto', padding: '4rem 1.5rem', textAlign: 'center', flex: 1 }}>
+                <h1 style={{ fontSize: '2rem', fontWeight: '800', marginBottom: '0.5rem' }}>Page not found</h1>
+                <p style={{ color: 'hsl(var(--text-muted))', marginBottom: '1.5rem' }}>
+                  The page you're looking for doesn't exist or has moved.
+                </p>
+                <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', flexWrap: 'wrap' }}>
+                  <a className="btn btn-primary" {...linkTo('/')}>Go to home page</a>
+                  <a className="btn btn-outline" {...linkTo('/collections/all')}>Browse all products</a>
+                </div>
+              </div>
+            )}
           </main>
 
           {/* Request Callback Floating Widget */}
@@ -226,10 +364,12 @@ function AppContent() {
                 <div>
                   <h4 style={{ color: 'white', marginBottom: '1rem', fontSize: '1rem' }}>{layout?.footerSupportTitle || 'Support Hub'}</h4>
                   <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '0.5rem', fontSize: '0.85rem' }}>
-                    <li><a href="#tel" onClick={() => setActiveTab('blog')}>FAQ Helpdesk</a></li>
-                    <li><a href="#tel" onClick={() => setActiveTab('services')}>Request Home Setup</a></li>
-                    <li><a href="#tel">Refund Policy</a></li>
-                    <li><a href="#tel">Terms & Conditions</a></li>
+                    <li><a {...linkTo('/track')}>Track Your Order</a></li>
+                    <li><a {...linkTo('/blog')}>FAQ Helpdesk</a></li>
+                    <li><a {...linkTo('/services')}>Request Home Setup</a></li>
+                    {Object.entries(LEGAL_PAGES).map(([key, title]) => (
+                      <li key={key}><a {...linkTo(`/pages/${key}`)}>{title}</a></li>
+                    ))}
                   </ul>
                 </div>
                 <div>
@@ -258,7 +398,11 @@ function AppContent() {
         </>
       ) : (
         /* ================= ADMIN BACK-OFFICE MODE ================= */
-        !adminAuthSession ? (
+        isCheckingStaff ? (
+          <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#0f172a', color: '#94a3b8', fontSize: '0.9rem' }}>
+            Checking staff access…
+          </div>
+        ) : !isStaff ? (
           <>
             <div className="system-banner" style={{ backgroundColor: '#1e293b', borderBottom: '1px solid #475569' }}>
               <div className="mode-indicator">
@@ -273,7 +417,7 @@ function AppContent() {
                 ← Return to Storefront
               </button>
             </div>
-            <AdminLogin onLoginSuccess={(session) => setAdminAuthSession(session)} />
+            <AdminLogin />
           </>
         ) : (
           <>
@@ -285,7 +429,7 @@ function AppContent() {
               </div>
               <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
                 <span style={{ color: '#cbd5e1', fontSize: '0.78rem' }}>
-                  Signed in: <strong style={{ color: '#60a5fa' }}>{adminAuthSession.email}</strong> ({userRole})
+                  Signed in: <strong style={{ color: '#60a5fa' }}>{authUser?.email}</strong> ({userRole})
                 </span>
                 <button 
                   className="btn btn-outline" 
@@ -359,7 +503,7 @@ function AppContent() {
                   borderRadius: '10px', 
                   fontWeight: '700' 
                 }}>
-                  {orders ? orders.length + 37 : 39}
+                  {orders ? orders.length : 0}
                 </span>
               </button>
 
@@ -724,7 +868,7 @@ function AppContent() {
 }
 
 function CollectionsManager() {
-  const { layout, updateLayout, products, setProducts, updateProduct, updateProductsBatch } = useContext(AppContext);
+  const { layout, updateLayout, products, setProducts, updateProduct, updateProductsBatch, showConfirm, storeSettings } = useContext(AppContext);
   const collections = layout.collectionsList || [];
   
   const [editingIndex, setEditingIndex] = useState(null);
@@ -945,7 +1089,7 @@ function CollectionsManager() {
     const targetName = editColName.trim() || collections[editingIndex]?.name || '';
     if (!targetName) return;
 
-    if (window.confirm(`Are you sure you want to unselect all products from collection "${targetName}"?`)) {
+    showConfirm('Unselect All Products', `Are you sure you want to unselect all products from collection "${targetName}"?`, () => {
       const updatedProducts = products.map(p => {
         if (isProductInCollection(p, targetName)) {
           const existingColls = Array.isArray(p.collections) ? p.collections : [];
@@ -963,7 +1107,7 @@ function CollectionsManager() {
       } else {
         setProducts(updatedProducts);
       }
-    }
+    });
   };
 
   const toggleModalProduct = (id) => {
@@ -1164,7 +1308,7 @@ function CollectionsManager() {
                 {/* SERP Snippet Preview */}
                 <div style={{ marginBottom: '1.25rem', backgroundColor: '#f8fafc', padding: '0.75rem', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
                   <div style={{ color: '#5f6368', fontSize: '11px', marginBottom: '2px' }}>
-                    https://aeoncare.in/collections/{collections[editingIndex].slug || collections[editingIndex].name.toLowerCase().replace(/ /g, '-').replace(/[^\w-]/g, '')}
+                    https://{storeSettings?.domain || 'health-care-ecommerce.vercel.app'}/collections/{collections[editingIndex].slug || collections[editingIndex].name.toLowerCase().replace(/ /g, '-').replace(/[^\w-]/g, '')}
                   </div>
                   <h5 style={{ color: '#1a0dab', fontSize: '15px', fontWeight: 'normal', margin: 0 }}>
                     {collections[editingIndex].metaTitle || `${collections[editingIndex].name} Collection - Buy Online | AeonCare`}
