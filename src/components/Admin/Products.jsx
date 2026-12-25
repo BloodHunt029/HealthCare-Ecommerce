@@ -475,7 +475,7 @@ export default function Products() {
           const rawSku = skuIdx !== -1 && r[skuIdx] ? r[skuIdx] : `AC${Math.floor(1000 + Math.random() * 9000)}`;
           const rawBarcode = barcodeIdx !== -1 ? r[barcodeIdx] : '';
           const rawDesc = bodyIdx !== -1 ? r[bodyIdx] : `<p>${rawTitle}</p>`;
-          const rawStatus = statusIdx !== -1 && r[statusIdx]?.toLowerCase() === 'draft' ? 'Draft' : 'Active';
+          const rawStatus = { draft: 'Draft', archived: 'Archived' }[statusIdx !== -1 ? r[statusIdx]?.toLowerCase() : ''] || 'Active';
 
           parsedProducts.push({
             title: rawTitle,

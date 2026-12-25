@@ -1,9 +1,10 @@
 import React, { useState, useContext, useRef, useEffect } from 'react';
 import { AppContext } from '../../context/AppContext';
+import { imageUrl } from '../../catalog';
 import { Search, ShoppingCart, User, Phone, MessageSquare, ShieldCheck, Heart, LogOut } from 'lucide-react';
 
 export default function Navbar({ activeTab, setActiveTab, setSelectedProductId, setViewMode, toggleCartOpen, layoutOverride }) {
-  const { layout: contextLayout, products, cart, userRole, storeSettings } = useContext(AppContext);
+  const { layout: contextLayout, storeProducts: products, cart, userRole, storeSettings } = useContext(AppContext);
   const layout = layoutOverride || contextLayout;
   const [searchQuery, setSearchQuery] = useState('');
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -105,6 +106,7 @@ export default function Navbar({ activeTab, setActiveTab, setSelectedProductId, 
     e.preventDefault();
     if (searchQuery.trim().length > 0) {
       setShowSuggestions(false);
+      setSelectedProductId?.(null); // leave any open product page
       setActiveTab('catalog');
       setTimeout(() => {
         const event = new CustomEvent('filterSearch', { detail: searchQuery });
@@ -116,7 +118,7 @@ export default function Navbar({ activeTab, setActiveTab, setSelectedProductId, 
   const cartItemsCount = cart.reduce((acc, curr) => acc + curr.qty, 0);
 
   return (
-    <header className="animate-fade-in" style={{ position: 'relative', zIndex: 1000 }}>
+    <header style={{ position: 'relative', zIndex: 1000 }}>
       {!layout?.hiddenSections?.includes('announcementBar') && (
         <div className="announcement-bar" style={{ backgroundColor: 'hsl(var(--primary))', color: 'white', fontSize: '0.8rem', padding: '0.4rem 1rem', textAlign: 'center', fontWeight: '500' }}>
           {layout.announcementBar}
@@ -143,7 +145,8 @@ export default function Navbar({ activeTab, setActiveTab, setSelectedProductId, 
               <input
                 type="text"
                 className="form-input"
-                placeholder="Search wheelchairs, electric beds, BP monitors (e.g., 'cot')..."
+                aria-label="Search products"
+                placeholder="Search wheelchairs, beds, BP monitors…"
                 value={searchQuery}
                 onChange={handleSearchChange}
                 onFocus={() => searchQuery.trim() && setShowSuggestions(true)}
@@ -161,7 +164,7 @@ export default function Navbar({ activeTab, setActiveTab, setSelectedProductId, 
 
                   return (
                     <div key={p.id} className="suggestion-item" onClick={() => handleSuggestionClick(p)}>
-                      <img src={p.image} alt={p.title} style={{ width: '44px', height: '44px', objectFit: 'contain', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '6px', flexShrink: 0 }} />
+                      <img src={imageUrl(p.image, 120)} alt="" style={{ width: '44px', height: '44px', objectFit: 'contain', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '6px', flexShrink: 0 }} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontWeight: '700', fontSize: '0.825rem', color: 'hsl(var(--text-main))', lineHeight: '1.35', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {p.title}
@@ -170,11 +173,6 @@ export default function Navbar({ activeTab, setActiveTab, setSelectedProductId, 
                           <span>{leafCategory}</span>
                           <span>•</span>
                           <span style={{ color: 'hsl(var(--primary))', fontWeight: '700' }}>₹{Number(p.price).toLocaleString('en-IN')}</span>
-                          {p.isRentable && (
-                            <span style={{ backgroundColor: '#fff7ed', color: '#c2410c', fontSize: '0.65rem', fontWeight: '700', padding: '1px 5px', borderRadius: '3px', border: '1px solid #ffedd5' }}>
-                              Rentable
-                            </span>
-                          )}
                         </div>
                       </div>
                     </div>
@@ -196,6 +194,7 @@ export default function Navbar({ activeTab, setActiveTab, setSelectedProductId, 
               style={{ position: 'relative', padding: '0.5rem' }} 
               onClick={() => setActiveTab('userPortal')}
               title="My Account"
+              aria-label="My account"
             >
               <User size={22} style={{ color: 'hsl(var(--text-main))' }} />
             </button>
@@ -205,6 +204,7 @@ export default function Navbar({ activeTab, setActiveTab, setSelectedProductId, 
               style={{ position: 'relative', borderRadius: '99px', padding: '0.6rem 1rem' }} 
               onClick={toggleCartOpen}
               title="Cart"
+              aria-label={`Cart, ${cartItemsCount} items`}
             >
               <ShoppingCart size={18} />
               <span className="hide-mobile" style={{ fontSize: '0.85rem', fontWeight: '600' }}>Cart</span>
@@ -278,6 +278,7 @@ export default function Navbar({ activeTab, setActiveTab, setSelectedProductId, 
                     const catTarget = target || 'All';
                     if (typeof window !== 'undefined') window.__pendingCategory = catTarget;
                     setCurrentCategory(catTarget);
+                    setSelectedProductId?.(null);
                     setActiveTab('catalog');
                     window.dispatchEvent(new CustomEvent('selectCategory', { detail: catTarget }));
                   }
@@ -316,7 +317,8 @@ export default function Navbar({ activeTab, setActiveTab, setSelectedProductId, 
                       color: isActive ? 'hsl(var(--primary))' : 'hsl(var(--text-muted))',
                       borderBottom: isActive ? '3px solid hsl(var(--primary))' : '3px solid transparent',
                       transition: 'all var(--transition-fast)',
-                      whiteSpace: 'nowrap'
+                      whiteSpace: 'nowrap',
+                      textTransform: 'capitalize'
                     }}
                   >
                     {tab.label}
@@ -330,7 +332,7 @@ export default function Navbar({ activeTab, setActiveTab, setSelectedProductId, 
       </div>
 
       {/* Sticky Mobile Bottom Navigation Bar (<768px viewport) */}
-      <div className="mobile-bottom-nav" style={{
+      <nav className="mobile-bottom-nav" aria-label="Main" style={{
         position: 'fixed', bottom: 0, left: 0, right: 0,
         backgroundColor: '#ffffff', borderTop: '1px solid #e2e8f0',
         display: 'flex', justifyContent: 'space-around', alignItems: 'center',
@@ -345,7 +347,7 @@ export default function Navbar({ activeTab, setActiveTab, setSelectedProductId, 
         </button>
 
         <button 
-          onClick={() => setActiveTab('catalog')}
+          onClick={() => { setSelectedProductId?.(null); setActiveTab('catalog'); }}
           style={{ background: 'none', border: 'none', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px', color: activeTab === 'catalog' ? 'hsl(var(--primary))' : '#64748b', fontSize: '0.7rem', fontWeight: '600' }}
         >
           <Search size={20} />
@@ -377,7 +379,7 @@ export default function Navbar({ activeTab, setActiveTab, setSelectedProductId, 
             </span>
           )}
         </button>
-      </div>
+      </nav>
     </header>
   );
 }

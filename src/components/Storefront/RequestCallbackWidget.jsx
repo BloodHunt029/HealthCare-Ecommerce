@@ -39,14 +39,10 @@ export default function RequestCallbackWidget() {
         type="button"
         onClick={() => setIsOpen(true)}
         style={{
-          position: 'fixed',
-          bottom: '90px',
-          right: '24px',
           backgroundColor: 'hsl(var(--primary))',
           color: '#ffffff',
           border: 'none',
           borderRadius: '50px',
-          padding: '0.75rem 1.25rem',
           boxShadow: '0 10px 25px rgba(13, 148, 136, 0.4)',
           cursor: 'pointer',
           display: 'flex',
@@ -57,7 +53,8 @@ export default function RequestCallbackWidget() {
           zIndex: 999,
           transition: 'all 0.2s ease-in-out'
         }}
-        className="btn-hover-scale"
+        className="callback-btn"
+        aria-label="Request a callback"
         title="Request a Call Back"
       >
         <PhoneCall size={18} />

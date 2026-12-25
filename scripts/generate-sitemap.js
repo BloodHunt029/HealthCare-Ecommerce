@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// Writes dist/sitemap.xml and dist/robots.txt after `vite build`.
+// Writes dist/sitemap.xml, dist/robots.txt and dist/catalog.json after `vite build`.
 //
-// Products and collections come from the bundled catalogue, overlaid with what is live in
-// Firestore (public read, via the REST API, so no credentials are needed). If Firestore can't be
-// reached, the bundled catalogue is used and a warning is printed; the build doesn't fail.
+// Published products are read from Firestore (public read, via the REST API, so no credentials are
+// needed). catalog.json is the copy the site shows only when a shopper can't reach Firestore.
+// If Firestore can't be reached during the build, products are left out with a warning; the build
+// doesn't fail.
 //
 // Site address: SITE_URL env var (e.g. https://health-care-ecommerce.vercel.app), else the domain in Store Settings,
 // else health-care-ecommerce.vercel.app.
@@ -12,6 +13,7 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { productSlug, slugify, LEGAL_PAGES } from '../src/routing.js';
+import { deduplicateProducts, isPublished } from '../src/catalog.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const distDir = path.join(root, 'dist');
@@ -64,21 +66,18 @@ async function loadFirestore(projectId) {
     }
     pageToken = page.nextPageToken || '';
   } while (pageToken);
-  const [legacy, settings, layout] = await Promise.all([
-    getDoc('healthcare_store/aeon_products'),
+  const [settings, layout] = await Promise.all([
     getDoc('healthcare_store/aeon_settings'),
     getDoc('healthcare_store/aeon_layout')
   ]);
   return {
     products,
-    legacyProducts: Array.isArray(legacy?.data) ? legacy.data : [],
     settings: settings?.data || null,
     layout: layout?.data || null
   };
 }
 
 const xmlEscape = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
-const isLive = (p) => p && p.id && !['draft', 'archived'].includes(String(p.status || '').toLowerCase());
 
 async function main() {
   if (!existsSync(distDir)) {
@@ -88,21 +87,20 @@ async function main() {
   const env = { ...readEnvFile(), ...process.env };
   const projectId = env.VITE_FIREBASE_PROJECT_ID || 'healthcareecommerce';
 
-  const bundled = JSON.parse(readFileSync(path.join(root, 'src/data/importedProducts.json'), 'utf8'));
-  let live = { products: [], legacyProducts: [], settings: null, layout: null };
+  let live = { products: [], settings: null, layout: null };
   try {
     live = await loadFirestore(projectId);
     console.log(`sitemap: ${live.products.length} product documents read from Firestore`);
   } catch (err) {
-    console.warn(`sitemap: could not read Firestore (${err.message}); using the bundled catalogue only`);
+    console.warn(`sitemap: could not read Firestore (${err.message}); products left out`);
   }
 
-  // Same precedence as the app: bundled < legacy array < product documents
-  const byId = new Map();
-  for (const p of [...bundled, ...live.legacyProducts, ...live.products]) {
-    if (p?.id) byId.set(p.id, { ...(byId.get(p.id) || {}), ...p });
+  // Same rules as the storefront: only published products, one entry each
+  const products = deduplicateProducts(live.products.filter(isPublished));
+  if (products.length) {
+    writeFileSync(path.join(distDir, 'catalog.json'), JSON.stringify(products.map(({ _updated, ...p }) => p)));
+    console.log(`catalogue: saved ${products.length} published products to dist/catalog.json`);
   }
-  const products = [...byId.values()].filter(isLive);
 
   const domain = (env.SITE_URL || (live.settings?.domain ? `https://${live.settings.domain}` : 'https://health-care-ecommerce.vercel.app'))
     .replace(/\/+$/, '').replace(/^(?!https?:\/\/)/, 'https://');

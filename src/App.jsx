@@ -1,4 +1,4 @@
-import React, { useState, useContext } from 'react';
+import React, { useState, useContext, lazy, Suspense } from 'react';
 import { AppProvider, AppContext } from './context/AppContext';
 import Navbar from './components/Storefront/Navbar';
 import Home from './components/Storefront/Home';
@@ -14,19 +14,8 @@ import OrderTracking from './components/Storefront/OrderTracking';
 import LegalPage from './components/Storefront/LegalPage';
 import { parsePath, pathFor, findProductBySlug, findCategoryBySlug, LEGAL_PAGES } from './routing';
 
-// Admin Imports
-import Dashboard from './components/Admin/Dashboard';
-import Orders from './components/Admin/Orders';
-import Products from './components/Admin/Products';
-import Customers from './components/Admin/Customers';
-import OnlineStore from './components/Admin/OnlineStore';
-import MarketingAnalytics from './components/Admin/MarketingAnalytics';
-import Discounts from './components/Admin/Discounts';
-import RolesSettings, { RoleAccessWrapper } from './components/Admin/RolesSettings';
-import StoreSettings from './components/Admin/StoreSettings';
-import ContentCMS from './components/Admin/ContentCMS';
-import MarketsManager from './components/Admin/MarketsManager';
-import AdminLogin from './components/Admin/AdminLogin';
+// Admin pages load on demand, so shoppers never download them
+import RoleAccessWrapper from './components/Admin/RoleAccessWrapper';
 
 import { 
   ShieldCheck, LayoutDashboard, ShoppingBag, FolderHeart, 
@@ -35,8 +24,24 @@ import {
   Eye, Monitor, Smartphone, ExternalLink
 } from 'lucide-react';
 
+const Dashboard = lazy(() => import('./components/Admin/Dashboard'));
+const Orders = lazy(() => import('./components/Admin/Orders'));
+const Products = lazy(() => import('./components/Admin/Products'));
+const Customers = lazy(() => import('./components/Admin/Customers'));
+const OnlineStore = lazy(() => import('./components/Admin/OnlineStore'));
+const MarketingAnalytics = lazy(() => import('./components/Admin/MarketingAnalytics'));
+const Discounts = lazy(() => import('./components/Admin/Discounts'));
+const StoreSettings = lazy(() => import('./components/Admin/StoreSettings'));
+const ContentCMS = lazy(() => import('./components/Admin/ContentCMS'));
+const MarketsManager = lazy(() => import('./components/Admin/MarketsManager'));
+const AdminLogin = lazy(() => import('./components/Admin/AdminLogin'));
+
+const AdminLoading = () => (
+  <div role="status" style={{ padding: '4rem 2rem', textAlign: 'center', color: 'hsl(var(--text-muted))', fontSize: '0.9rem' }}>Loading…</div>
+);
+
 function AppContent() {
-  const { layout, storeSettings, userRole, orders, products, trackPageView, authUser, authLoading, staffRecordLoading, isStaff, signOutStaff } = useContext(AppContext);
+  const { layout, storeSettings, userRole, orders, storeProducts: products, catalogSettled, trackPageView, authUser, authLoading, staffRecordLoading, isStaff, signOutStaff } = useContext(AppContext);
   
   // Live Storefront Preview Modal State
   const [showLivePreviewModal, setShowLivePreviewModal] = useState(false);
@@ -149,7 +154,7 @@ function AppContent() {
   });
 
   // Products and collections load from Firestore after the first render: resolve pending slugs
-  // as data arrives, and give up (404) if they still don't match after a few seconds
+  // as data arrives, and give up (404) if they still don't match once the database has answered
   React.useEffect(() => {
     if (pendingProductSlug) {
       const product = findProductBySlug(products, pendingProductSlug);
@@ -173,9 +178,9 @@ function AppContent() {
       setPendingProductSlug(null);
       setPendingCollectionSlug(null);
       setActiveTab('notfound');
-    }, 6000);
+    }, catalogSettled ? 1000 : 20000);
     return () => clearTimeout(timer);
-  }, [pendingProductSlug, pendingCollectionSlug]);
+  }, [pendingProductSlug, pendingCollectionSlug, catalogSettled]);
 
   // Track which collection is showing
   React.useEffect(() => {
@@ -334,13 +339,16 @@ function AppContent() {
           <RequestCallbackWidget />
 
           {/* WhatsApp floating widget */}
-          <div 
-            className="sticky-whatsapp-btn" 
+          <a
+            className="sticky-whatsapp-btn"
             title="Chat on WhatsApp"
-            onClick={() => window.open('https://wa.me/919840123456?text=Hello%20AeonCare,%20I%20have%20an%20equipment%20inquiry.', '_blank')}
+            aria-label="Chat on WhatsApp"
+            target="_blank"
+            rel="noopener noreferrer"
+            href={`https://wa.me/${(storeSettings?.whatsappPhone || '919840123456').replace(/\D/g, '')}?text=${encodeURIComponent('Hello, I have an equipment inquiry.')}`}
           >
             <MessageSquare size={28} fill="white" stroke="none" />
-          </div>
+          </a>
 
           {/* Storefront Footer */}
           {!layout?.hiddenSections?.includes('footer') && (
@@ -417,7 +425,9 @@ function AppContent() {
                 ← Return to Storefront
               </button>
             </div>
-            <AdminLogin />
+            <Suspense fallback={<AdminLoading />}>
+              <AdminLogin />
+            </Suspense>
           </>
         ) : (
           <>
@@ -647,6 +657,7 @@ function AppContent() {
 
             {/* Inner Content Grid */}
             <main className="admin-content">
+              <Suspense fallback={<AdminLoading />}>
                   {activeAdminTab === 'dashboard' && <Dashboard setActiveAdminTab={setActiveAdminTab} />}
                   
                   {activeAdminTab === 'orders' && (
@@ -727,6 +738,7 @@ function AppContent() {
                       <StoreSettings />
                     </RoleAccessWrapper>
                   )}
+              </Suspense>
             </main>
           </div>
         </>

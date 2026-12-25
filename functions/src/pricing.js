@@ -84,7 +84,7 @@ export function priceOrder({ items, products, discounts, settings, couponCode })
   for (const [id, qty] of qtyByProduct) {
     const product = getProduct(id);
     if (!product) throw new PricingError('not-found', 'An item in your cart is no longer available. Please remove it and try again.');
-    if (product.status === 'draft' || product.status === 'archived') {
+    if (['draft', 'archived'].includes(String(product.status || '').toLowerCase())) {
       throw new PricingError('failed-precondition', `"${product.title}" is no longer available.`);
     }
     if (typeof product.stock === 'number' && qty > product.stock) {

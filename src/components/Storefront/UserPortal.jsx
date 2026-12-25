@@ -16,7 +16,7 @@ const money = (v) => Number(v || 0).toLocaleString('en-IN');
 
 export default function UserPortal({ setSelectedProductId, setActiveTab, toggleCartOpen }) {
   const { 
-    myOrders, addToCart, products, 
+    myOrders, addToCart, storeProducts: products, 
     userAddresses, addUserAddress, updateUserAddress, deleteUserAddress, 
     wishlist, toggleWishlist,
     authUser, authLoading, customerProfile, updateCustomerProfile, signOutStaff, showToast

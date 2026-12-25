@@ -1,217 +1,12 @@
-import React, { createContext, useState, useEffect, useRef } from 'react';
+import React, { createContext, useState, useEffect, useMemo, useRef } from 'react';
 import { buildOrderMessage, whatsappLink, whatsappNumber } from '../whatsappMessages';
 import { db, auth, doc, setDoc, getDoc, onSnapshot, collection, deleteDoc, onIdTokenChanged, signOut, query, where } from '../config/firebase';
-import importedProductsData from '../data/importedProducts.json';
+import { PUBLISHED_STATUS, isPublished, deduplicateProducts, allCopyIds } from '../catalog';
 import { CheckCircle2, AlertTriangle, X, Info, HelpCircle } from 'lucide-react';
 
 export const AppContext = createContext();
 
 // Dynamic Sample Data
-const initialProducts = [
-  ...(Array.isArray(importedProductsData) ? importedProductsData : []),
-  {
-    id: 'p1',
-    title: 'Premium Electric Hospital Bed (5 Function)',
-    description: 'Fully motorized clinical hospital bed designed for patient comfort and caregiver convenience. Adjust head elevation, knee rest height, total bed height, trendelenburg, and reverse trendelenburg positions using a simple hand remote control. Built with robust steel framing, durable ABS paneling, and collapsable guard rails.',
-    category: 'Home Care',
-    price: 48500,
-    mrp: 65000,
-    image: 'https://images.unsplash.com/photo-1581594693702-fbdc51b2763b?w=600&auto=format&fit=crop&q=60&ixlib=rb-4.0.3',
-    isRentable: true,
-    rentRates: { daily: 300, weekly: 1800, monthly: 5500 },
-    securityDeposit: 10000,
-    specifications: [
-      { name: 'Overall Size', value: '2150mm L x 960mm W x 480-720mm H' },
-      { name: 'Weight Capacity', value: '250 kg' },
-      { name: 'Actuators', value: '4 Linear Actuators' },
-      { name: 'Castors', value: '125mm Silent Castors with Central Locking' },
-      { name: 'Backup Power', value: 'In-built battery backup included' }
-    ],
-    stock: 8,
-    lowStockThreshold: 3,
-    brand: 'CareQuip',
-    tags: ['hospital beds', 'electric', 'home care', 'patient bed'],
-    reviews: [
-      { name: 'Sanjay Kumar', rating: 5, comment: 'Bought this for my father post-surgery. The motors are silent and the adjustment controls are very smooth.', date: '2026-06-15' },
-      { name: 'Meera Sen', rating: 4, comment: 'High quality construction. Same-day delivery and setup done in Chennai was highly helpful.', date: '2026-07-02' }
-    ],
-    qa: [
-      { question: 'Does the bed come with a mattress?', answer: 'Yes, a high-density 4-inch medical mattress is included with both purchase and rentals.' },
-      { question: 'Is setup support provided at home?', answer: 'Yes, our expert engineers perform in-house assembly and demonstrate all controls on delivery (free setup for Chennai).' }
-    ],
-    seo: {
-      title: 'Buy/Rent Premium Electric Hospital Bed (5 Function) - AeonCare',
-      description: 'Rent or buy a 5-function electric medical hospital bed for home care in India. Remote controlled head, foot, height adjust. Fast setup in Chennai.',
-      slug: 'electric-hospital-bed-5-function'
-    }
-  },
-  {
-    id: 'p2',
-    title: 'Ergonomic Lightweight Folding Wheelchair',
-    description: 'Aircraft-grade lightweight aluminum frame folding wheelchair. Cushioned breathable double seat pads, attendant brakes, swing-away footrests, and puncture-proof solid rear tires. Ideal for elders and mobility-impaired individuals seeking easy indoor and outdoor transit.',
-    category: 'Mobility Aid',
-    price: 12400,
-    mrp: 18000,
-    image: 'https://images.unsplash.com/photo-1540827299061-002d235882b5?w=600&auto=format&fit=crop&q=60&ixlib=rb-4.0.3',
-    isRentable: true,
-    rentRates: { daily: 150, weekly: 800, monthly: 2400 },
-    securityDeposit: 3000,
-    specifications: [
-      { name: 'Seat Width', value: '18 inches (46 cm)' },
-      { name: 'Total Weight', value: '11.5 kg (Ultra light)' },
-      { name: 'Frame Material', value: 'Anodized Aircraft Aluminum' },
-      { name: 'Brakes', value: 'Dual Attendant Brakes + Wheel Locks' }
-    ],
-    stock: 15,
-    lowStockThreshold: 4,
-    brand: 'AeonFit',
-    tags: ['wheelchair', 'mobility', 'folding', 'lightweight'],
-    reviews: [
-      { name: 'Ramesh V.', rating: 5, comment: 'Extremely lightweight. Easily fits in the car trunk for doctor visits.', date: '2026-06-28' }
-    ],
-    qa: [
-      { question: 'What is the maximum weight capacity?', answer: 'It easily supports up to 125 kg patient weight.' }
-    ],
-    seo: {
-      title: 'Buy/Rent Ergonomic Lightweight Folding Wheelchair - AeonCare',
-      description: 'Shop aluminum lightweight folding wheelchairs online. Dual attendant brakes, compact car boot fit. Daily and monthly rental options available.',
-      slug: 'lightweight-folding-wheelchair'
-    }
-  },
-  {
-    id: 'p3',
-    title: 'Medical Grade Oxygen Concentrator (10L Dual Flow)',
-    description: 'High purity continuous flow 10 Litre per minute oxygen concentrator with built-in purity indicator monitor and nebulizer outlet. Delivers 93% ± 3% medical oxygen concentration continuously for respiratory care patients at home.',
-    category: 'Respiratory Care',
-    price: 58000,
-    mrp: 75000,
-    image: 'https://images.unsplash.com/photo-1631549916768-4119b2e5f926?w=600&auto=format&fit=crop&q=60&ixlib=rb-4.0.3',
-    isRentable: true,
-    rentRates: { daily: 400, weekly: 2500, monthly: 7500 },
-    securityDeposit: 15000,
-    specifications: [
-      { name: 'Oxygen Flow', value: '1 - 10 LPM (Dual Outlet)' },
-      { name: 'Oxygen Purity', value: '93% ± 3% across all flow rates' },
-      { name: 'Sound Level', value: '< 45 dBA (Quiet Operation)' },
-      { name: 'Alarms', value: 'Low Purity, Power Outage, High Pressure' }
-    ],
-    stock: 2,
-    lowStockThreshold: 2,
-    brand: 'OxyPure',
-    tags: ['oxygen concentrator', '10lpm', 'respiratory', 'nebulizer'],
-    reviews: [
-      { name: 'Dr. Anand', rating: 5, comment: 'Reliable 10L continuous output. Low noise motor makes it suitable for bedroom overnight use.', date: '2026-07-05' }
-    ],
-    qa: [
-      { question: 'Is oxygen cannula tubing included?', answer: 'Yes, 2 adult nasal cannulas, humidifier bottle, and extra intake filters are included.' }
-    ],
-    seo: {
-      title: 'Medical 10L Oxygen Concentrator Buy & Rent - AeonCare',
-      description: 'Continuous 10 LPM medical oxygen concentrators for home care. High purity 93% oxygen output with 24/7 delivery in Chennai.',
-      slug: '10l-oxygen-concentrator'
-    }
-  },
-  {
-    id: 'p4',
-    title: 'Digital Automatic Blood Pressure Monitor with Voice',
-    description: 'Accurate upper arm digital BP monitor equipped with Intellisense cuff technology, arrhythmia heartbeat detector, and bilingual voice readout feature. Stores up to 180 readings for 2 users with date and time stamps.',
-    category: 'Diagnostics',
-    price: 2150,
-    mrp: 3200,
-    image: 'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?w=600&auto=format&fit=crop&q=60&ixlib=rb-4.0.3',
-    isRentable: false,
-    rentRates: { daily: 0, weekly: 0, monthly: 0 },
-    securityDeposit: 0,
-    specifications: [
-      { name: 'Measurement Range', value: 'Pressure: 0-299 mmHg | Pulse: 40-180 bpm' },
-      { name: 'Accuracy', value: 'Pressure ±3 mmHg | Pulse ±5%' },
-      { name: 'Display', value: 'Large Backlit LCD Display' },
-      { name: 'Power', value: '4 x AA Batteries + Type-C USB Port' }
-    ],
-    stock: 45,
-    lowStockThreshold: 10,
-    brand: 'AeonFit',
-    tags: ['bp monitor', 'blood pressure', 'diagnostics', 'digital'],
-    reviews: [
-      { name: 'Kavitha P.', rating: 5, comment: 'Very accurate readings compared with doctor clinic. Clear voice announcement helps elderly parents.', date: '2026-07-10' }
-    ],
-    qa: [
-      { question: 'What is the cuff size range?', answer: 'Standard wide cuff fits arm circumferences from 22 cm to 42 cm.' }
-    ],
-    seo: {
-      title: 'Digital BP Monitor with Voice - Buy Online - AeonCare',
-      description: 'Buy automatic digital blood pressure monitor with voice function. Dual user 180 memory capacity. Fast delivery across India.',
-      slug: 'digital-bp-monitor-voice'
-    }
-  },
-  {
-    id: 'p5',
-    title: 'Ultra Light Weight Folding Patient Walker with Wheels',
-    description: 'High-strength anodized aluminum lightweight folding walker with 5-inch front wheels and non-slip rubber tips. Height adjustable with one-button push folding mechanism. Perfect support for elderly mobility and post-surgery walking rehabilitation.',
-    category: 'Mobility Aid',
-    price: 2450,
-    mrp: 3500,
-    image: 'https://images.unsplash.com/photo-1519494026892-80bbd2d6fd0d?w=600&auto=format&fit=crop&q=60&ixlib=rb-4.0.3',
-    isRentable: true,
-    rentRates: { daily: 50, weekly: 300, monthly: 900 },
-    securityDeposit: 1000,
-    specifications: [
-      { name: 'Frame Material', value: 'Anodized Lightweight Aluminum' },
-      { name: 'Height Adjustment', value: '78 cm - 96 cm (8 levels)' },
-      { name: 'Weight Capacity', value: '110 kg' },
-      { name: 'Weight', value: '2.4 kg' }
-    ],
-    stock: 20,
-    lowStockThreshold: 5,
-    brand: 'AeonFit',
-    tags: ['walker', 'walkers', 'walkstick', 'walking stick', 'mobility', 'crutches', 'folding walker'],
-    reviews: [
-      { name: 'Subramanian R.', rating: 5, comment: 'Very sturdy and lightweight walker. Easy for my father to fold and keep in the car.', date: '2026-07-12' }
-    ],
-    qa: [
-      { question: 'Is the height adjustable?', answer: 'Yes, height can be adjusted easily across 8 preset levels.' }
-    ],
-    seo: {
-      title: 'Buy/Rent Light Weight Folding Patient Walker - AeonCare',
-      description: 'Shop aluminum folding patient walkers with wheels online. Height adjustable, one-button fold.',
-      slug: 'folding-patient-walker-wheels'
-    }
-  },
-  {
-    id: 'p6',
-    title: 'Ergonomic Quad Cane Walking Stick with Anti-Slip Base',
-    description: '4-leg quad walking stick designed for superior stability and balance. Features soft foam grip handle, lightweight aluminum shaft, and self-standing 4-prong rubber base for maximum support on flat and uneven surfaces.',
-    category: 'Mobility Aid',
-    price: 1350,
-    mrp: 1950,
-    image: 'https://images.unsplash.com/photo-1584515979956-d9f6e5d09982?w=600&auto=format&fit=crop&q=60&ixlib=rb-4.0.3',
-    isRentable: false,
-    rentRates: { daily: 0, weekly: 0, monthly: 0 },
-    securityDeposit: 0,
-    specifications: [
-      { name: 'Base Type', value: 'Quad 4-Leg Rubber Tip Base' },
-      { name: 'Height Adjustment', value: '72 cm - 95 cm' },
-      { name: 'Weight Capacity', value: '100 kg' },
-      { name: 'Grip', value: 'Ergonomic Cushioned Foam' }
-    ],
-    stock: 35,
-    lowStockThreshold: 8,
-    brand: 'CareQuip',
-    tags: ['walkstick', 'walkers', 'walking stick', 'quad cane', 'stick', 'mobility'],
-    reviews: [
-      { name: 'Parvathi M.', rating: 5, comment: 'Provides great support for my mother. Doesn’t slip even on smooth tile floors.', date: '2026-07-14' }
-    ],
-    qa: [
-      { question: 'Can it stand upright on its own?', answer: 'Yes, the wide 4-prong base allows it to stand independently.' }
-    ],
-    seo: {
-      title: 'Buy Quad Cane Walking Stick Online - AeonCare',
-      description: 'Four prong quad walking stick for elderly stability. Height adjustable non-slip base.',
-      slug: 'quad-cane-walking-stick'
-    }
-  }
-];
-
 const initialCustomers = [
   { id: 'c1', name: 'JINTO Luies aj', email: 'jinto@gmail.com', phone: '+91 99959 72384', location: 'Chennai, TN', ordersCount: 4, totalSpent: 62500, tags: ['Regular Buyer', 'VIP'] },
   { id: 'c2', name: 'Muthukumarappan D', email: 'muthu@gmail.com', phone: '+91 80124 84422', location: 'Coimbatore, TN', ordersCount: 2, totalSpent: 18400, tags: ['Rental Client'] },
@@ -436,32 +231,6 @@ const getStorage = (key, fallback) => {
   }
 };
 
-const getProductKey = (p) => {
-  if (!p) return '';
-  if (p.handle && String(p.handle).trim().length > 0) return String(p.handle).toLowerCase().trim();
-  if (p.title && String(p.title).trim().length > 0) return String(p.title).toLowerCase().trim();
-  return String(p.id || '');
-};
-
-const deduplicateProducts = (productsList) => {
-  if (!Array.isArray(productsList)) return [];
-  const map = new Map();
-  productsList.forEach(p => {
-    if (!p) return;
-    const key = getProductKey(p);
-    if (!key) return;
-    if (!map.has(key)) {
-      map.set(key, p);
-    } else {
-      const existing = map.get(key);
-      const isCsv = String(p.id).startsWith('p_csv_');
-      const merged = isCsv ? { ...p, ...existing } : { ...existing, ...p };
-      map.set(key, merged);
-    }
-  });
-  return Array.from(map.values());
-};
-
 // Merge two lists of records by id; entries in `overrides` win. Newest first.
 const mergeById = (base, overrides) => {
   const map = new Map();
@@ -511,8 +280,18 @@ try {
   console.warn('Storage cleanup skipped:', e);
 }
 
+const CATALOG_CACHE_KEY = 'aeon_catalog_v2';
+
+// The old version cached a merged list that kept deleted products alive
+try { localStorage.removeItem('aeon_products'); } catch { /* storage unavailable */ }
+
 export const AppProvider = ({ children }) => {
-  const [products, setProducts] = useState(() => deduplicateProducts(getStorage('aeon_products', initialProducts)));
+  // Published products from the last visit show instantly; the Firestore listener then replaces them
+  const [products, setProducts] = useState(() => getStorage(CATALOG_CACHE_KEY, []));
+  const [productsLoaded, setProductsLoaded] = useState(() => products.length > 0);
+  const [catalogSettled, setCatalogSettled] = useState(false); // the database has answered (or can't be reached)
+  const storedProductsRef = useRef([]); // every stored product document, including duplicate copies
+  const storeProducts = useMemo(() => products.filter(isPublished), [products]);
   // Orders, customers and leads are staff-only data: start empty, filled by the staff listeners after sign-in
   const [customers, setCustomers] = useState(() => getStorage('aeon_customers', []));
   const [orders, setOrders] = useState(() => getStorage('aeon_orders', []));
@@ -672,22 +451,10 @@ export const AppProvider = ({ children }) => {
       const unsub = onSnapshot(doc(db, 'healthcare_store', key), (docSnap) => {
         if (docSnap.exists() && docSnap.data()?.data !== undefined) {
           const cloudData = docSnap.data().data;
-          const localSaved = getStorage(key, null);
-
-          // If local browser has more products than cloud (e.g. bulk imported locally), merge & sync up (staff only)
-          if (key === 'aeon_products' && Array.isArray(cloudData) && Array.isArray(localSaved) && localSaved.length > cloudData.length) {
-            const combinedMap = new Map();
-            cloudData.forEach(p => p && p.id && combinedMap.set(p.id, p));
-            localSaved.forEach(p => p && p.id && combinedMap.set(p.id, p));
-            const mergedProducts = Array.from(combinedMap.values());
-            setter(mergedProducts);
-            saveKey(key, mergedProducts);
-          } else {
-            setter(cloudData);
-            try {
-              localStorage.setItem(key, JSON.stringify(key === 'aeon_settings' ? stripSecrets(cloudData) : cloudData));
-            } catch (err) {}
-          }
+          setter(cloudData);
+          try {
+            localStorage.setItem(key, JSON.stringify(key === 'aeon_settings' ? stripSecrets(cloudData) : cloudData));
+          } catch (err) {}
         } else if (!docSnap.exists() && fallbackData) {
           // Document does not exist yet: show defaults; only staff may create it in Firestore
           setter(fallbackData);
@@ -702,49 +469,6 @@ export const AppProvider = ({ children }) => {
       });
       unsubscribes.push(unsub);
     };
-
-    // Realtime Cloud Firestore listener for full product catalog
-    syncDoc('aeon_products', (cloudProducts) => {
-      if (Array.isArray(cloudProducts) && cloudProducts.length > 0) {
-        const localSaved = getStorage('aeon_products', []);
-        const merged = deduplicateProducts([
-          ...initialProducts,
-          ...cloudProducts,
-          ...(Array.isArray(localSaved) ? localSaved : [])
-        ]);
-        setProducts(merged);
-        try { localStorage.setItem('aeon_products', JSON.stringify(merged)); } catch (e) {}
-      } else {
-        const dedupedInitial = deduplicateProducts(initialProducts);
-        setProducts(dedupedInitial);
-        saveKey('aeon_products', dedupedInitial);
-      }
-    }, initialProducts);
-
-    // Realtime Cloud Firestore collection listener for individual product documents
-    const unsubProducts = onSnapshot(collection(db, 'healthcare_products'), (querySnap) => {
-      let cloudProducts = [];
-      querySnap.forEach((docSnap) => {
-        cloudProducts.push({ id: docSnap.id, ...docSnap.data() });
-      });
-
-      if (cloudProducts.length > 0) {
-        setProducts(prev => {
-          // Per-product documents are the source of truth (stock, price, edits) and must win.
-          // deduplicateProducts keeps bundled CSV data over later entries, so apply them by id afterwards.
-          const base = deduplicateProducts([...initialProducts, ...prev]);
-          const cloudById = new Map(cloudProducts.map(p => [String(p.id), p]));
-          const mergedProducts = base.map(p => cloudById.has(String(p.id)) ? { ...p, ...cloudById.get(String(p.id)) } : p);
-          const known = new Set(base.map(p => String(p.id)));
-          cloudProducts.forEach(p => { if (!known.has(String(p.id))) mergedProducts.unshift(p); });
-          try { localStorage.setItem('aeon_products', JSON.stringify(mergedProducts)); } catch (e) {}
-          return mergedProducts;
-        });
-      }
-    }, (err) => {
-      console.warn('Firestore products collection sync warning:', err);
-    });
-    unsubscribes.push(unsubProducts);
 
     syncDoc('aeon_discounts', setDiscounts, initialDiscounts);
     syncDoc('aeon_faqs', setFaqs, initialFAQs);
@@ -761,6 +485,66 @@ export const AppProvider = ({ children }) => {
       unsubscribes.forEach(unsub => unsub());
     };
   }, []);
+
+  // ---------- Products: shoppers load published ones, staff load everything ----------
+  useEffect(() => {
+    let cancelled = false;
+
+    // The catalogue saved when the site was built. First-time visitors see it at once while
+    // Firestore loads (which takes seconds), and it stays if Firestore can't be reached.
+    const loadSaved = async () => {
+      if (isStaff) return; // staff must never edit from a stale copy
+      try {
+        const res = await fetch('/catalog.json');
+        const list = await res.json();
+        if (!cancelled && Array.isArray(list) && list.length) {
+          setProducts(prev => (prev.length ? prev : list));
+          setProductsLoaded(true);
+        }
+      } catch (err) {
+        console.warn('Saved catalogue not available:', err);
+      }
+    };
+    const saved = products.length === 0 ? loadSaved() : Promise.resolve();
+    const settleWithSaved = () => saved.then(() => {
+      if (cancelled || isStaff) return;
+      setProductsLoaded(true);
+      setCatalogSettled(true);
+    });
+
+    if (!db) {
+      settleWithSaved();
+      return () => { cancelled = true; };
+    }
+
+    const all = collection(db, 'healthcare_products');
+    const unsub = onSnapshot(isStaff ? all : query(all, where('status', '==', PUBLISHED_STATUS)), (snap) => {
+      // An empty answer from the local cache means "could not reach the server", not "no products"
+      if (snap.empty && snap.metadata.fromCache) {
+        settleWithSaved();
+        return;
+      }
+      const stored = snap.docs.map(d => ({ ...d.data(), id: d.id }));
+      storedProductsRef.current = stored;
+      const list = deduplicateProducts(stored);
+      setProducts(list);
+      setProductsLoaded(true);
+      setCatalogSettled(true);
+      if (!isStaff) {
+        try { localStorage.setItem(CATALOG_CACHE_KEY, JSON.stringify(list)); } catch (err) { console.warn('Catalogue not cached:', err); }
+      }
+    }, (err) => {
+      console.warn('Product sync error:', err);
+      settleWithSaved();
+    });
+
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+    // products is only checked once, to see whether this visitor already has a cached list
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isStaff]);
 
   // ---------- Customer profile and own orders (readable only by that customer, see firestore.rules) ----------
   useEffect(() => {
@@ -1028,11 +812,6 @@ export const AppProvider = ({ children }) => {
     saveKey('aeon_settings', initialStoreSettings);
   };
 
-  const resetProducts = () => {
-    setProducts(initialProducts);
-    saveKey('aeon_products', initialProducts);
-  };
-
   const resetCustomers = () => {
     setCustomers(initialCustomers);
     saveKey('aeon_customers', initialCustomers);
@@ -1064,8 +843,6 @@ export const AppProvider = ({ children }) => {
   };
 
   const resetAllStoreData = () => {
-    setProducts(initialProducts);
-    saveKey('aeon_products', initialProducts);
     setCustomers(initialCustomers);
     saveKey('aeon_customers', initialCustomers);
     setOrders(initialOrders);
@@ -1095,7 +872,7 @@ export const AppProvider = ({ children }) => {
     return `${item.id}_${type}_${variant}`;
   };
 
-  const addToCart = (product, qty = 1, options = {}) => {
+  const addToCart = (product, qty = product.qty || 1, options = {}) => {
     setCart(prev => {
       const type = options.type || product.type || 'buy';
       const variant = product.variant || options.variant || null;
@@ -1109,7 +886,7 @@ export const AppProvider = ({ children }) => {
       const newCartItem = {
         ...product,
         cartItemId: targetCartItemId,
-        qty: qty || product.qty || 1,
+        qty,
         type,
         variant,
         rentDuration: options.rentDuration || product.rentDuration || null
@@ -1354,9 +1131,7 @@ export const AppProvider = ({ children }) => {
     const newProduct = { ...prodData, id: newId };
 
     setProducts(prev => {
-      const updated = [newProduct, ...prev.filter(p => p.id !== newId)];
-      saveKey('aeon_products', updated);
-      return updated;
+      return [newProduct, ...prev.filter(p => p.id !== newId)];
     });
 
     if (db) {
@@ -1371,9 +1146,7 @@ export const AppProvider = ({ children }) => {
     const prodId = String(updatedProd.id);
 
     setProducts(prev => {
-      const updated = prev.map(p => String(p.id) === prodId ? { ...p, ...updatedProd } : p);
-      saveKey('aeon_products', updated);
-      return updated;
+      return prev.map(p => String(p.id) === prodId ? { ...p, ...updatedProd } : p);
     });
 
     if (db) {
@@ -1387,7 +1160,6 @@ export const AppProvider = ({ children }) => {
     if (!Array.isArray(updatedProductsList)) return;
 
     setProducts(updatedProductsList);
-    saveKey('aeon_products', updatedProductsList);
 
     if (db) {
       updatedProductsList.forEach(prod => {
@@ -1405,14 +1177,15 @@ export const AppProvider = ({ children }) => {
     const prodId = String(id);
 
     setProducts(prev => {
-      const updated = prev.filter(p => String(p.id) !== prodId);
-      saveKey('aeon_products', updated);
-      return updated;
+      return prev.filter(p => String(p.id) !== prodId);
     });
 
     if (db) {
-      deleteDoc(doc(db, 'healthcare_products', prodId)).catch(err => {
-        console.error(`Error deleting product ${prodId} from Firestore:`, err);
+      // Remove duplicate copies too, otherwise the product would come back
+      allCopyIds(storedProductsRef.current, prodId).forEach(copyId => {
+        deleteDoc(doc(db, 'healthcare_products', copyId)).catch(err => {
+          console.error(`Error deleting product ${copyId} from Firestore:`, err);
+        });
       });
     }
   };
@@ -1442,8 +1215,6 @@ export const AppProvider = ({ children }) => {
         }
         toWrite.push(prodWithId);
       });
-
-      saveKey('aeon_products', updatedList);
 
       if (db) {
         toWrite.forEach(prod => {
@@ -1572,7 +1343,7 @@ export const AppProvider = ({ children }) => {
 
   return (
     <AppContext.Provider value={{
-      products, setProducts, addProduct, updateProduct, updateProductsBatch, deleteProduct, importProducts, resetProducts,
+      products, setProducts, addProduct, updateProduct, updateProductsBatch, deleteProduct, importProducts, storeProducts, productsLoaded, catalogSettled,
       customers, setCustomers: setCustomersSaved, resetCustomers,
       orders, setOrders: setOrdersSaved, createOrder, recordPlacedOrder, updateOrderStatus, updatePaymentStatus, resetOrders,
       discounts, setDiscounts: setDiscountsSaved, addDiscount, toggleDiscountActive, resetDiscounts,

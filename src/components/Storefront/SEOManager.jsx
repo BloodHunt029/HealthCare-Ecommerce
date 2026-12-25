@@ -3,7 +3,7 @@ import { AppContext } from '../../context/AppContext';
 import { productSlug, collectionSlug, LEGAL_PAGES } from '../../routing';
 
 export default function SEOManager({ activeTab, selectedProductId, legalPage }) {
-  const { products, layout, storeSettings } = useContext(AppContext);
+  const { storeProducts: products, layout, storeSettings } = useContext(AppContext);
   const [currentCategory, setCurrentCategory] = useState('All');
 
   const siteName = storeSettings?.storeName || layout?.logoText || 'Store';

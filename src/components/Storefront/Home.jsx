@@ -1,15 +1,24 @@
 import React, { useContext } from 'react';
 import { AppContext } from '../../context/AppContext';
-import { ShieldCheck, Truck, RotateCcw, Heart, Award, ArrowRight, BookOpen, Layers, HelpCircle } from 'lucide-react';
+import { ShieldCheck, Truck, RotateCcw, Award, ArrowRight, HelpCircle } from 'lucide-react';
+import ProductCard, { ProductGridLoading } from './ProductCard';
+import { productsInCollection, imageUrl } from '../../catalog';
 
 export default function Home({ setActiveTab, setSelectedProductId, layoutOverride, isMobileViewport }) {
-  const { layout: contextLayout, products, blogs, faqs } = useContext(AppContext);
+  const { layout: contextLayout, storeProducts: products, productsLoaded, storeSettings, blogs, faqs } = useContext(AppContext);
   const effectiveLayout = layoutOverride || contextLayout;
   const isMobileView = Boolean(isMobileViewport || effectiveLayout?.isMobileViewport);
 
   const handleProductClick = (id) => {
     setSelectedProductId(id);
     setActiveTab('catalog');
+  };
+
+  const openCollection = (name) => {
+    if (typeof window !== 'undefined') window.__pendingCategory = name;
+    setSelectedProductId(null);
+    setActiveTab('catalog');
+    window.dispatchEvent(new CustomEvent('selectCategory', { detail: name }));
   };
 
   // Dynamic Section Dimension Helper (Length / Width / Height / Padding)
@@ -63,20 +72,20 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
             borderBottom: '1px solid hsl(var(--border))'
           }}>
             <div style={{ maxWidth: heroStyles.maxWidth, margin: '0 auto' }}>
-              <div className="badge badge-primary animate-pulse-slow" style={{ marginBottom: '1.5rem', fontSize: '0.85rem', padding: '0.5rem 1rem' }}>
+              <div className="badge badge-primary" style={{ marginBottom: '1.25rem', fontSize: '0.85rem', padding: '0.5rem 1rem' }}>
                 🩺 Trusted Home Patient Care & Medical Supply Partner
               </div>
-              <h1 style={{ fontSize: '3rem', fontWeight: '800', color: 'hsl(var(--text-main))', marginBottom: '1.5rem', lineHeight: '1.15' }}>
+              <h1 style={{ fontSize: isMobileView ? '2rem' : 'clamp(2rem, 5vw, 3rem)', fontWeight: '800', color: 'hsl(var(--text-main))', marginBottom: '1.5rem', lineHeight: '1.15' }}>
                 {effectiveLayout.heroTitle}
               </h1>
-              <p style={{ fontSize: '1.125rem', color: 'hsl(var(--text-muted))', marginBottom: '2.5rem', lineHeight: '1.6' }}>
+              <p style={{ fontSize: '1.125rem', color: 'hsl(var(--text-muted))', marginBottom: '1.75rem', lineHeight: '1.6' }}>
                 {effectiveLayout.heroSubtitle}
               </p>
               <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem', flexWrap: 'wrap' }}>
                 <button className="btn btn-primary btn-lg" onClick={() => setActiveTab('catalog')} style={{ padding: '0.8rem 2rem', fontSize: '1rem' }}>
                   {effectiveLayout.heroCTA || 'Browse Catalog'} <ArrowRight size={18} />
                 </button>
-                <button className="btn btn-outline btn-lg" onClick={() => setActiveTab('services')} style={{ padding: '0.8rem 2rem', fontSize: '1rem' }}>
+                <button className="btn btn-outline btn-lg" onClick={() => setActiveTab('services')} style={{ padding: '0.8rem 2rem', fontSize: '1rem', backgroundColor: 'hsl(var(--card))' }}>
                   Request Home Setup
                 </button>
               </div>
@@ -115,8 +124,8 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
                   <ShieldCheck size={24} />
                 </div>
                 <div>
-                  <h3 style={{ fontSize: '1rem', fontWeight: '700', marginBottom: '0.25rem' }}>Verified Medical Grade</h3>
-                  <p style={{ fontSize: '0.85rem', color: 'hsl(var(--text-muted))' }}>All equipment is chemically sterilized, safety certified & patient ready.</p>
+                  <h3 style={{ fontSize: '1rem', fontWeight: '700', marginBottom: '0.25rem' }}>Help Choosing</h3>
+                  <p style={{ fontSize: '0.85rem', color: 'hsl(var(--text-muted))' }}>Call or WhatsApp our team for advice before you buy.</p>
                 </div>
               </div>
 
@@ -155,8 +164,7 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
               <h2 style={{ fontSize: '1.5rem', fontWeight: '800', color: 'hsl(var(--text-main))' }}>Our collections</h2>
               <button 
                 onClick={() => setActiveTab('catalog')} 
-                style={{ color: '#ef4444', fontSize: '0.875rem', fontWeight: '700', borderBottom: '2px solid transparent' }}
-                className="btn-ghost"
+                className="link-button"
               >
                 View all
               </button>
@@ -177,8 +185,13 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
                 scrollbarWidth: 'none'
               }}
             >
-              {collectionsToDisplay.map((col, i) => (
-                <div 
+              {collectionsToDisplay.map((col, i) => {
+                // Stock photos don't show what's in the collection: use one of its products instead
+                const isStockPhoto = !col.image || col.image.includes('images.unsplash.com');
+                const picture = (isStockPhoto && productsInCollection(products, col.name)[0]?.image) || col.image;
+                return (
+                <button
+                  type="button"
                   key={i} 
                   className="collections-item"
                   style={{ 
@@ -187,12 +200,7 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
                     flex: '0 0 auto',
                     width: isMobileView ? '105px' : '140px'
                   }}
-                  onClick={() => {
-                    if (typeof window !== 'undefined') window.__pendingCategory = col.name;
-                    setSelectedProductId(null);
-                    setActiveTab('catalog');
-                    window.dispatchEvent(new CustomEvent('selectCategory', { detail: col.name }));
-                  }}
+                  onClick={() => openCollection(col.name)}
                 >
                   <div 
                     className="collections-circle card-hover"
@@ -200,7 +208,8 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
                       width: isMobileView ? '95px' : '135px', 
                       height: isMobileView ? '95px' : '135px', 
                       borderRadius: '50%', 
-                      backgroundColor: '#f8fafc', 
+                      backgroundColor: '#ffffff', 
+                      border: '1px solid hsl(var(--border))',
                       display: 'flex', 
                       alignItems: 'center', 
                       justifyContent: 'center', 
@@ -210,8 +219,9 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
                     }}
                   >
                     <img 
-                      src={col.image} 
-                      alt={col.name} 
+                      src={imageUrl(picture, 300)} 
+                      alt="" 
+                      loading="lazy"
                       onError={(e) => {
                         e.target.onerror = null;
                         e.target.src = 'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?w=300';
@@ -220,15 +230,16 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
                         width: '100%', 
                         height: '100%', 
                         objectFit: 'contain',
-                        padding: '4px'
+                        padding: '14%'
                       }} 
                     />
                   </div>
-                  <div style={{ fontSize: isMobileView ? '0.75rem' : '0.85rem', fontWeight: '700', color: 'hsl(var(--text-main))', lineHeight: '1.2', maxWidth: isMobileView ? '100px' : '125px', margin: '0 auto' }}>
+                  <div style={{ fontSize: isMobileView ? '0.75rem' : '0.85rem', fontWeight: '700', color: 'hsl(var(--text-main))', lineHeight: '1.2', maxWidth: isMobileView ? '100px' : '125px', margin: '0 auto', textTransform: 'capitalize' }}>
                     {col.name}
                   </div>
-                </div>
-              ))}
+                </button>
+                );
+              })}
             </div>
             </div>
           </section>
@@ -249,10 +260,10 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
                 backgroundImage: `url(${effectiveLayout.bannerImage || 'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?w=1200'})`,
                 backgroundSize: 'cover',
                 backgroundPosition: 'center',
-                minHeight: '360px',
+                minHeight: '280px',
                 display: 'flex',
                 alignItems: 'center',
-                padding: '3rem',
+                padding: 'clamp(1.5rem, 5vw, 3rem)',
                 boxShadow: 'var(--shadow-lg)'
               }}>
                 {/* Dark overlay gradient */}
@@ -266,7 +277,7 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
                 {/* Text content */}
                 <div style={{ position: 'relative', zIndex: 2, maxWidth: '650px', color: 'white' }} className="animate-fade-in">
                   <h2 style={{ 
-                    fontSize: '2.5rem', 
+                    fontSize: isMobileView ? '1.6rem' : 'clamp(1.6rem, 4vw, 2.5rem)', 
                     fontWeight: '800', 
                     letterSpacing: '0.02em', 
                     marginBottom: '1rem', 
@@ -282,156 +293,47 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
                     marginBottom: '2rem',
                     fontWeight: '500'
                   }}>
-                    {effectiveLayout.bannerSubtitle || 'Buy or rent certified patient cots, wheelchairs, oxygen concentrators, and home-care consumables with 24/7 technical setup in Chennai.'}
+                    {effectiveLayout.bannerSubtitle || 'Patient cots, wheelchairs, oxygen concentrators and home-care supplies, delivered in Chennai.'}
                   </p>
                   <button 
                     className="btn btn-accent" 
                     onClick={() => setActiveTab('catalog')} 
                     style={{ padding: '0.75rem 1.5rem', fontWeight: '700' }}
                   >
-                    Visit Showroom
+                    Shop Now
                   </button>
                 </div>
 
-                {/* Slider Dots indicators */}
-                <div style={{
-                  position: 'absolute',
-                  bottom: '20px',
-                  left: '50%',
-                  transform: 'translateX(-50%)',
-                  display: 'flex',
-                  gap: '0.5rem',
-                  zIndex: 2
-                }}>
-                  <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: 'white' }}></span>
-                  <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: 'white', opacity: 0.4 }}></span>
-                </div>
               </div>
             </div>
           </section>
         );
 
       case 'featured':
-        const featuredCollectionsData = [
-          {
-            id: 'home_care',
-            badge: '🏥 Hospital Beds & Home Care',
-            title: 'Home Care & Patient Bed Essentials',
-            subtitle: 'Motorized hospital cots, pressure-relief medical mattresses, and senior home-care supplies.',
-            category: 'Home Care',
-            productsList: products.filter(p => p.category === 'Home Care' || (Array.isArray(p.collections) && p.collections.includes('Home Care'))).slice(0, 3)
-          },
-          {
-            id: 'mobility_aid',
-            badge: '🦽 Wheelchairs & Mobility',
-            title: 'Mobility Aids & Transit Solutions',
-            subtitle: 'Lightweight folding wheelchairs, commode chairs, rollators and walking assistance frames.',
-            category: 'Mobility Aid',
-            productsList: products.filter(p => p.category === 'Mobility Aid' || (Array.isArray(p.collections) && p.collections.includes('Mobility Aid'))).slice(0, 3)
-          },
-          {
-            id: 'medical_devices',
-            badge: '🩺 Clinical Devices & Monitors',
-            title: 'Medical Devices & Health Diagnostics',
-            subtitle: 'Intellisense BP monitors, fingertip pulse oximeters, and medical oxygen concentrators.',
-            category: 'Medical Devices',
-            productsList: products.filter(p => p.category === 'Medical Devices' || (Array.isArray(p.collections) && p.collections.includes('Medical Devices'))).slice(0, 3)
-          }
-        ];
+        // One row per collection set up in the admin, skipping any with nothing in it
+        const featuredCollectionsData = (effectiveLayout.collectionsList?.length ? effectiveLayout.collectionsList : [{ name: 'Hospital Bed' }, { name: 'Wheelchairs' }, { name: 'Walkers & Walkstick' }])
+          .map(col => ({ name: col.name, productsList: productsInCollection(products, col.name).slice(0, 4) }))
+          .filter(col => col.productsList.length > 0)
+          .slice(0, 3);
+        if (productsLoaded && featuredCollectionsData.length === 0) return null;
         const featuredStyles = getSectionStyles('featured', 64, 1280);
 
         return (
           <section key="featured" style={{ display: 'flex', flexDirection: 'column', gap: '3rem', padding: featuredStyles.padding, minHeight: featuredStyles.minHeight, backgroundColor: 'hsl(var(--text-muted-light) / 0.2)' }}>
-            {featuredCollectionsData.map((collBlock, cIdx) => (
-              <div key={collBlock.id} style={{ maxWidth: featuredStyles.maxWidth, margin: '0 auto', width: '100%' }}>
-                
-                {/* Collection Header Row */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '2rem', flexWrap: 'wrap', gap: '1rem' }}>
-                  <div>
-                    <span style={{ 
-                      display: 'inline-block', 
-                      backgroundColor: 'hsl(var(--primary) / 0.1)', 
-                      color: 'hsl(var(--primary))', 
-                      fontSize: '0.8rem', 
-                      fontWeight: '800', 
-                      padding: '4px 12px', 
-                      borderRadius: '12px', 
-                      marginBottom: '0.5rem' 
-                    }}>
-                      {collBlock.badge}
-                    </span>
-                    <h2 style={{ fontSize: '1.85rem', fontWeight: '800', marginBottom: '0.35rem', color: 'hsl(var(--text-main))' }}>
-                      {collBlock.title}
-                    </h2>
-                    <p style={{ color: 'hsl(var(--text-muted))', fontSize: '0.95rem' }}>
-                      {collBlock.subtitle}
-                    </p>
-                  </div>
-                  <button 
-                    className="btn btn-outline" 
-                    onClick={() => {
-                      if (typeof window !== 'undefined') window.__pendingCategory = collBlock.category;
-                      setSelectedProductId(null);
-                      setActiveTab('catalog');
-                      window.dispatchEvent(new CustomEvent('selectCategory', { detail: collBlock.category }));
-                    }}
-                    style={{ whiteSpace: 'nowrap' }}
-                  >
-                    View All {collBlock.category} <ArrowRight size={16} />
+            {!productsLoaded && (
+              <div style={{ maxWidth: featuredStyles.maxWidth, margin: '0 auto', width: '100%' }}><ProductGridLoading count={4} /></div>
+            )}
+            {featuredCollectionsData.map(col => (
+              <div key={col.name} style={{ maxWidth: featuredStyles.maxWidth, margin: '0 auto', width: '100%' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', gap: '1rem' }}>
+                  <h2 style={{ fontSize: '1.5rem', fontWeight: '800', color: 'hsl(var(--text-main))', textTransform: 'capitalize' }}>{col.name}</h2>
+                  <button type="button" className="link-button" onClick={() => openCollection(col.name)} aria-label={`View all ${col.name}`}>
+                    View all
                   </button>
                 </div>
-
-                {/* Product Grid for Collection */}
-                <div className="grid-auto">
-                  {collBlock.productsList.map(p => {
-                    const discountPct = Math.round(((p.mrp - p.price) / p.mrp) * 100);
-                    return (
-                      <div 
-                        key={p.id} 
-                        className="card card-hover" 
-                        onClick={() => handleProductClick(p.id)}
-                        style={{ display: 'flex', flexDirection: 'column', height: '100%', padding: '1.25rem', cursor: 'pointer' }}
-                      >
-                        <div style={{ position: 'relative', borderRadius: '8px', overflow: 'hidden', backgroundColor: 'white' }}>
-                          <img src={p.image} alt={p.title} className="product-card-img" style={{ width: '100%', height: '220px', objectFit: 'cover' }} />
-                          {discountPct > 0 && (
-                            <div style={{ position: 'absolute', top: '10px', left: '10px', backgroundColor: 'hsl(var(--accent))', color: 'white', fontSize: '0.75rem', fontWeight: '700', padding: '0.25rem 0.5rem', borderRadius: '4px' }}>
-                              SAVE {discountPct}%
-                            </div>
-                          )}
-                          <div style={{ position: 'absolute', top: '10px', right: '10px', backgroundColor: 'rgba(255,255,255,0.9)', color: 'hsl(var(--primary))', fontSize: '0.7rem', fontWeight: '700', padding: '2px 8px', borderRadius: '12px' }}>
-                            {p.category}
-                          </div>
-                        </div>
-                        
-                        <div style={{ marginTop: '1rem', display: 'flex', flexDirection: 'column', flex: 1 }}>
-                          <div style={{ fontSize: '0.8rem', color: 'hsl(var(--text-muted))', fontWeight: '600', textTransform: 'uppercase', marginBottom: '0.25rem' }}>{p.brand}</div>
-                          <h3 style={{ fontSize: '1rem', fontWeight: '700', marginBottom: '0.5rem', color: 'hsl(var(--text-main))', flex: 1, lineHeight: '1.3' }}>
-                            {p.title}
-                          </h3>
-                          
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1rem' }}>
-                            <span style={{ fontSize: '1.25rem', fontWeight: '800', color: 'hsl(var(--text-main))' }}>₹{p.price.toLocaleString('en-IN')}</span>
-                            {p.mrp > p.price && (
-                              <span style={{ fontSize: '0.875rem', color: 'hsl(var(--text-muted))', textDecoration: 'line-through' }}>MRP ₹{p.mrp.toLocaleString('en-IN')}</span>
-                            )}
-                          </div>
-
-                          <div style={{ display: 'flex', gap: '0.5rem' }}>
-                            <button className="btn btn-primary" style={{ flex: 1 }}>
-                              View Details
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
+                <div className="product-grid">
+                  {col.productsList.map(p => <ProductCard key={p.id} product={p} onOpen={handleProductClick} />)}
                 </div>
-
-                {cIdx < featuredCollectionsData.length - 1 && (
-                  <div style={{ width: '100%', height: '1px', backgroundColor: 'hsl(var(--border))', marginTop: '3rem' }}></div>
-                )}
-
               </div>
             ))}
           </section>
@@ -493,7 +395,7 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
                 <p style={{ color: 'hsl(var(--text-muted))' }}>Empowering families managing patient care and recovery at home.</p>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.5rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: '1.5rem' }}>
                 {blogs.map(post => (
                   <div key={post.id} className="card card-hover" style={{ display: 'flex', flexDirection: 'column' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
@@ -521,11 +423,11 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
           <section key="faq" style={{ padding: faqStyles.padding, minHeight: faqStyles.minHeight, backgroundColor: 'hsl(var(--card))', borderTop: '1px solid hsl(var(--border))', borderBottom: '1px solid hsl(var(--border))' }}>
             <div style={{ maxWidth: faqStyles.maxWidth, margin: '0 auto', textAlign: 'center' }}>
               <span className="badge badge-accent" style={{ marginBottom: '0.75rem', display: 'inline-block' }}>Help Desk & FAQs</span>
-              <h2 style={{ fontSize: '2.25rem', fontWeight: '800', marginBottom: '0.5rem', color: 'hsl(var(--text-main))', letterSpacing: '-0.01em' }}>
+              <h2 style={{ fontSize: 'clamp(1.5rem, 4vw, 2rem)', fontWeight: '800', marginBottom: '0.5rem', color: 'hsl(var(--text-main))' }}>
                 Frequently Asked Questions
               </h2>
               <p style={{ color: 'hsl(var(--text-muted))', fontSize: '1rem', marginBottom: '2.5rem', maxWidth: '600px', margin: '0 auto 2.5rem auto', lineHeight: '1.5' }}>
-                Find instant answers to equipment rentals, delivery options, security deposits, and clinical sterilization protocols.
+                Quick answers about delivery, setup and orders.
               </p>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', textAlign: 'left' }}>
@@ -546,9 +448,9 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
                         <HelpCircle size={18} style={{ color: 'hsl(var(--primary))', flexShrink: 0 }} /> 
                         {faq.question}
                       </h3>
-                      <span style={{ fontSize: '0.7rem', padding: '3px 10px', borderRadius: '12px', backgroundColor: 'hsl(var(--primary) / 0.1)', color: 'hsl(var(--primary))', fontWeight: '700' }}>
-                        {faq.category}
-                      </span>
+                      {faq.category && (
+                        <span className="badge badge-primary">{faq.category}</span>
+                      )}
                     </div>
                     <p style={{ fontSize: '0.9rem', color: 'hsl(var(--text-muted))', margin: 0, lineHeight: '1.6', paddingLeft: '1.75rem' }}>
                       {faq.answer}
@@ -584,7 +486,7 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
                 Unsure if a manual or electric hospital bed is right? Speak to our home care advisor. We will assess physical requirements and suggest correct options.
               </p>
               <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem', flexWrap: 'wrap' }}>
-                <a href="tel:+919840123456" className="btn btn-accent" style={{ padding: '0.8rem 2rem' }}>
+                <a href={`tel:${(storeSettings?.storePhone || '+919840123456').replace(/[^\d+]/g, '')}`} className="btn btn-accent" style={{ padding: '0.8rem 2rem' }}>
                   Call Support Advisor
                 </a>
                 <button className="btn btn-outline" onClick={() => setActiveTab('services')} style={{ border: '1px solid white', color: 'white', padding: '0.8rem 2rem' }}>
@@ -627,7 +529,7 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
 
       case 'collection_with_image': {
         const targetCategory = effectiveLayout.colWithImageCategory || 'Mobility Aid';
-        const filteredProds = products.filter(p => p.category === targetCategory || (Array.isArray(p.collections) && p.collections.includes(targetCategory))).slice(0, 2);
+        const filteredProds = productsInCollection(products, targetCategory).slice(0, 2);
         const colImgStyles = getSectionStyles('collection_with_image', 64, 1280);
         return (
           <section key="collection_with_image" style={{ padding: colImgStyles.padding, minHeight: colImgStyles.minHeight, maxWidth: colImgStyles.maxWidth, margin: '0 auto' }}>

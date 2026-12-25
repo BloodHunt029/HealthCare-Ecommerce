@@ -14,29 +14,17 @@ const nowStamp = () => new Date().toISOString().replace('T', ' ').substring(0, 1
 const storeData = (snap) => (snap?.exists ? snap.data()?.data : undefined);
 
 /**
- * Trusted product data for the given ids. A healthcare_products document wins over the
- * same product in the legacy aeon_products array document.
+ * Trusted product data for the given ids, from healthcare_products only. The old aeon_products
+ * list is ignored: it still holds deleted products and placeholder prices.
  */
 export async function loadProducts(db, ids) {
   const unique = [...new Set(ids.map(String))];
   const products = new Map();
 
   const snaps = unique.length ? await db.getAll(...unique.map(id => db.collection(PRODUCTS).doc(id))) : [];
-  const missing = [];
   snaps.forEach((snap, i) => {
     if (snap.exists) products.set(unique[i], { id: unique[i], ...snap.data() });
-    else missing.push(unique[i]);
   });
-
-  if (missing.length) {
-    const legacy = storeData(await db.collection(STORE).doc('aeon_products').get());
-    if (Array.isArray(legacy)) {
-      missing.forEach(id => {
-        const p = legacy.find(x => x && String(x.id) === id);
-        if (p) products.set(id, { ...p, id });
-      });
-    }
-  }
   return products;
 }
 
@@ -81,7 +69,6 @@ export async function finalizeOrder(db, orderId, { paymentStatus, paymentFields 
   const orderRef = db.collection(ORDERS).doc(orderId);
   const fy = financialYear();
   const invoiceCounterRef = db.collection(COUNTERS).doc(`invoice_${fy}`);
-  const legacyProductsRef = db.collection(STORE).doc('aeon_products');
   const discountsRef = db.collection(STORE).doc('aeon_discounts');
   const customersRef = db.collection(STORE).doc('aeon_customers');
 
@@ -97,8 +84,6 @@ export async function finalizeOrder(db, orderId, { paymentStatus, paymentFields 
     const productIds = [...qtyByProduct.keys()];
     const productRefs = productIds.map(id => db.collection(PRODUCTS).doc(id));
     const productSnaps = productRefs.length ? await tx.getAll(...productRefs) : [];
-    const needsLegacy = productSnaps.some(s => !s.exists);
-    const legacyProducts = needsLegacy ? storeData(await tx.get(legacyProductsRef)) : null;
     const discountsSnap = order.couponCode ? await tx.get(discountsRef) : null;
     const customersSnap = await tx.get(customersRef);
     const invoiceSnap = await tx.get(invoiceCounterRef);
@@ -108,14 +93,11 @@ export async function finalizeOrder(db, orderId, { paymentStatus, paymentFields 
     productSnaps.forEach((snap, i) => {
       const id = productIds[i];
       const qty = qtyByProduct.get(id);
-      const base = snap.exists
-        ? snap.data()
-        : (Array.isArray(legacyProducts) ? legacyProducts.find(p => p && String(p.id) === id) : null);
-      if (!base || typeof base.stock !== 'number') return; // untracked stock
+      const base = snap.exists ? snap.data() : null;
+      if (!base || typeof base.stock !== 'number') return; // deleted product or untracked stock
       if (qty > base.stock) shortfalls.push(`${base.title || id} (ordered ${qty}, had ${base.stock})`);
       const newStock = Math.max(0, base.stock - qty);
-      if (snap.exists) tx.update(productRefs[i], { stock: newStock });
-      else tx.set(productRefs[i], { ...base, id, stock: newStock }); // promote legacy product to its own document
+      tx.update(productRefs[i], { stock: newStock });
     });
 
     if (discountsSnap) {

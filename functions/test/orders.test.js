@@ -6,10 +6,12 @@ import { financialYear } from '../src/pricing.js';
 
 const seed = () => new FakeFirestore({
   'healthcare_products/bed': { id: 'bed', title: 'Hospital Bed', price: 48500, stock: 3 },
+  'healthcare_products/cane': { id: 'cane', title: 'Quad Cane', price: 1350, stock: 5 },
+  'healthcare_products/walker': { id: 'walker', title: 'Walker', price: 2450 },
+  // old list: still holds a stale price and a deleted product, and must never be used
   'healthcare_store/aeon_products': { data: [
     { id: 'bed', title: 'OLD bed copy', price: 1, stock: 99 },
-    { id: 'cane', title: 'Quad Cane', price: 1350, stock: 5 },
-    { id: 'walker', title: 'Walker', price: 2450 }
+    { id: 'deleted', title: 'Deleted product', price: 999, stock: 5 }
   ] },
   'healthcare_store/aeon_discounts': { data: [{ code: 'WELCOME10', discountType: 'percentage', value: 10, active: true, usageCount: 2 }] },
   'healthcare_store/aeon_customers': { data: [{ id: 'c1', name: 'Asha', phone: '+91 98402 23344', ordersCount: 1, totalSpent: 1000 }] }
@@ -25,12 +27,13 @@ const baseOrder = (overrides = {}) => ({
   ...overrides
 });
 
-test('loadProducts prefers product documents over the legacy array', async () => {
+test('loadProducts uses product documents only, never the old list', async () => {
   const db = seed();
-  const products = await loadProducts(db, ['bed', 'cane', 'ghost']);
+  const products = await loadProducts(db, ['bed', 'cane', 'ghost', 'deleted']);
   assert.equal(products.get('bed').price, 48500);
   assert.equal(products.get('cane').title, 'Quad Cane');
   assert.equal(products.has('ghost'), false);
+  assert.equal(products.has('deleted'), false);
 });
 
 test('createOrderDoc assigns sequential ids', async () => {
@@ -51,10 +54,9 @@ test('finalizeOrder reduces stock, updates customer, assigns invoice, and runs o
   assert.equal(first.alreadyFinalized, false);
 
   assert.equal(db.data('healthcare_products/bed').stock, 2);
-  // legacy-only product is promoted to its own document with reduced stock
   assert.deepEqual(db.data('healthcare_products/cane'), { id: 'cane', title: 'Quad Cane', price: 1350, stock: 3 });
   // product without tracked stock is left alone
-  assert.equal(db.data('healthcare_products/walker'), undefined);
+  assert.deepEqual(db.data('healthcare_products/walker'), { id: 'walker', title: 'Walker', price: 2450 });
 
   assert.equal(db.data('healthcare_store/aeon_discounts').data[0].usageCount, 3);
   const customers = db.data('healthcare_store/aeon_customers').data;

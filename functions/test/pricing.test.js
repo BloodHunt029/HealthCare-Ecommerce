@@ -9,7 +9,9 @@ const products = new Map([
   ['bp', { id: 'bp', title: 'BP Monitor', price: 2150, stock: 0 }],
   ['cane', { id: 'cane', title: 'Quad Cane', price: 1350 }], // untracked stock
   ['odd', { id: 'odd', title: 'Odd Price', price: 99.99, stock: 10 }],
-  ['draft', { id: 'draft', title: 'Draft', price: 100, status: 'draft' }]
+  ['draft', { id: 'draft', title: 'Draft', price: 100, status: 'draft' }],
+  ['draft2', { id: 'draft2', title: 'Draft from admin', price: 100, status: 'Draft' }],
+  ['archived', { id: 'archived', title: 'Archived', price: 100, status: 'Archived' }]
 ]);
 const discounts = [
   { code: 'WELCOME10', discountType: 'percentage', value: 10, minOrder: 1000, active: true },
@@ -61,7 +63,7 @@ test('checks stock across lines of the same product', () => {
 
 test('rejects unknown, draft, rental and malformed items', () => {
   rejects(() => price([{ id: 'ghost', qty: 1 }]), 'not-found');
-  rejects(() => price([{ id: 'draft', qty: 1 }]), 'failed-precondition');
+  for (const id of ['draft', 'draft2', 'archived']) rejects(() => price([{ id, qty: 1 }]), 'failed-precondition');
   rejects(() => price([{ id: 'bed', qty: 1, type: 'rent' }]), 'invalid-argument', /Rentals/);
   rejects(() => price([{ id: 'bed', qty: 0 }]), 'invalid-argument');
   rejects(() => price([{ id: 'bed', qty: 1.5 }]), 'invalid-argument');
