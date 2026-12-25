@@ -444,7 +444,7 @@ export default function Dashboard({ setActiveAdminTab }) {
                     <td style={{ padding: '0.75rem 0.5rem', fontWeight: '700' }}>{o.id}</td>
                     <td>{o.customerName}</td>
                     <td>{o.date}</td>
-                    <td>₹{o.subtotal.toLocaleString('en-IN')}</td>
+                    <td>₹{Number(o.subtotal ?? o.total ?? 0).toLocaleString('en-IN')}</td>
                     <td>
                       <span className="badge badge-success">{o.paymentStatus}</span>
                     </td>

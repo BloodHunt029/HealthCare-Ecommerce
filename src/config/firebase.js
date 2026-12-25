@@ -1,5 +1,5 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getFirestore, doc, setDoc, onSnapshot, getDoc, collection, deleteDoc, writeBatch, getDocs, query, where } from 'firebase/firestore';
+import { getFirestore, serverTimestamp, doc, setDoc, onSnapshot, getDoc, collection, deleteDoc, writeBatch, getDocs, query, where } from 'firebase/firestore';
 import { getFunctions, httpsCallable, connectFunctionsEmulator } from 'firebase/functions';
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 import {
@@ -59,7 +59,7 @@ export const callFunction = async (name, data, { limitedUse = false } = {}) => {
 };
 
 export {
-  doc, setDoc, onSnapshot, getDoc, collection, deleteDoc, writeBatch, getDocs, query, where,
+  serverTimestamp, doc, setDoc, onSnapshot, getDoc, collection, deleteDoc, writeBatch, getDocs, query, where,
   signInWithPopup, signOut, onAuthStateChanged, onIdTokenChanged,
   signInWithEmailAndPassword, sendPasswordResetEmail, sendEmailVerification,
   createUserWithEmailAndPassword, updateProfile

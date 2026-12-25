@@ -1,7 +1,10 @@
 // Product catalogue rules shared by the app and the build scripts.
 //
 // Firestore's healthcare_products collection (one document per product) is the only source of
-// products. Shoppers load just the published ones; signed-in staff load everything.
+// products. Signed-in staff load everything. Shoppers load /catalog.json, the published products
+// saved when the site was built, plus the documents whose `changedAt` is later than that: reading
+// every product for every visitor would use up the database's daily limit. So every write to a
+// product must set `changedAt`, and products are marked deleted rather than removed.
 
 /** Status a product needs before shoppers can load it (used in the Firestore query). */
 export const PUBLISHED_STATUS = 'Active';
@@ -30,6 +33,19 @@ export const deduplicateProducts = (productsList) => {
   });
   return Array.from(map.values());
 };
+
+/**
+ * The list saved when the site was built, brought up to date with the products changed since.
+ * A changed product that is no longer published (or was deleted) is taken out.
+ */
+export function applyChanges(saved, changed) {
+  const byId = new Map(saved.map(p => [String(p.id), p]));
+  changed.forEach(p => {
+    if (isPublished(p)) byId.set(String(p.id), p);
+    else byId.delete(String(p.id));
+  });
+  return deduplicateProducts([...byId.values()]);
+}
 
 /** Ids of every stored copy of a product, so deleting it removes all of them. */
 export const allCopyIds = (storedProducts, id) => {

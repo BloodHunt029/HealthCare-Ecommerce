@@ -82,21 +82,21 @@ export default function CustomerAuth({ title = 'Sign in to your account', subtit
   const heading = mode === 'signup' ? 'Create your account' : mode === 'reset' ? 'Reset your password' : title;
 
   return (
-    <div className="card" style={{ padding: '1.75rem', maxWidth: '440px', width: '100%' }}>
-      <h2 style={{ fontSize: '1.3rem', fontWeight: '800', margin: '0 0 0.35rem' }}>{heading}</h2>
-      <p style={{ fontSize: '0.85rem', color: 'hsl(var(--text-muted))', margin: '0 0 1.25rem', lineHeight: 1.5 }}>
+    <div className="panel auth-panel">
+      <h2 style={{ marginBottom: '0.35rem' }}>{heading}</h2>
+      <p style={{ fontSize: '0.9rem', color: 'hsl(var(--text-muted))', margin: '0 0 1.25rem', lineHeight: 1.5 }}>
         {mode === 'reset'
           ? 'Enter your email and we will send you a link to set a new password.'
           : subtitle || 'Track your orders, save addresses and keep your wishlist across devices.'}
       </p>
 
       {error && (
-        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-start', backgroundColor: 'hsl(var(--destructive-bg, 0 86% 97%))', color: 'hsl(var(--destructive, 0 72% 51%))', padding: '0.65rem 0.85rem', borderRadius: '8px', fontSize: '0.82rem', marginBottom: '1rem' }}>
+        <div role="alert" style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-start', backgroundColor: 'hsl(var(--destructive-bg, 0 86% 97%))', color: 'hsl(var(--destructive, 0 72% 51%))', padding: '0.65rem 0.85rem', borderRadius: '8px', fontSize: '0.82rem', marginBottom: '1rem' }}>
           <AlertCircle size={16} style={{ flexShrink: 0, marginTop: '1px' }} /> <span>{error}</span>
         </div>
       )}
       {info && (
-        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-start', backgroundColor: 'hsl(var(--success-bg))', color: 'hsl(var(--success))', padding: '0.65rem 0.85rem', borderRadius: '8px', fontSize: '0.82rem', marginBottom: '1rem' }}>
+        <div role="status" style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-start', backgroundColor: 'hsl(var(--success-bg))', color: 'hsl(var(--success))', padding: '0.65rem 0.85rem', borderRadius: '8px', fontSize: '0.82rem', marginBottom: '1rem' }}>
           <CheckCircle2 size={16} style={{ flexShrink: 0, marginTop: '1px' }} /> <span>{info}</span>
         </div>
       )}
@@ -143,7 +143,7 @@ export default function CustomerAuth({ title = 'Sign in to your account', subtit
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
               <label className="form-label" htmlFor="cust-password">Password</label>
               {mode === 'signin' && (
-                <button type="button" onClick={() => { setMode('reset'); setError(''); }} style={{ background: 'none', border: 'none', color: 'hsl(var(--primary))', fontSize: '0.75rem', fontWeight: '600', cursor: 'pointer', padding: 0 }}>
+                <button type="button" onClick={() => { setMode('reset'); setError(''); }} className="link-button">
                   Forgot password?
                 </button>
               )}
@@ -155,16 +155,16 @@ export default function CustomerAuth({ title = 'Sign in to your account', subtit
             </div>
           </div>
         )}
-        <button type="submit" className="btn btn-primary" disabled={busy} style={{ padding: '0.7rem', fontWeight: '800' }}>
+        <button type="submit" className="btn btn-primary" disabled={busy} style={{ minHeight: '48px' }}>
           {busy ? 'Please wait…' : mode === 'signup' ? 'Create account' : mode === 'reset' ? 'Send reset link' : 'Sign in'}
         </button>
       </form>
 
       <div style={{ marginTop: '1rem', fontSize: '0.82rem', textAlign: 'center', color: 'hsl(var(--text-muted))' }}>
         {mode === 'signin' ? (
-          <>New here? <button type="button" onClick={() => { setMode('signup'); setError(''); }} style={{ background: 'none', border: 'none', color: 'hsl(var(--primary))', fontWeight: '700', cursor: 'pointer', padding: 0 }}>Create an account</button></>
+          <>New here? <button type="button" onClick={() => { setMode('signup'); setError(''); }} className="link-button">Create an account</button></>
         ) : (
-          <button type="button" onClick={() => { setMode('signin'); setError(''); }} style={{ background: 'none', border: 'none', color: 'hsl(var(--primary))', fontWeight: '700', cursor: 'pointer', padding: 0 }}>Back to sign in</button>
+          <button type="button" onClick={() => { setMode('signin'); setError(''); }} className="link-button">Back to sign in</button>
         )}
       </div>
     </div>

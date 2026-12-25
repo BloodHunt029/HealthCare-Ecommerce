@@ -63,3 +63,14 @@ test('display helpers', () => {
   assert.equal(imageUrl('https://cdn.shopify.com/a.jpg?v=1', 400), 'https://cdn.shopify.com/a.jpg?v=1&width=400');
   assert.equal(imageUrl('https://example.com/a.jpg', 400), 'https://example.com/a.jpg');
 });
+
+test('saved list plus changes: edits, new, unpublished and deleted products', async () => {
+  const { applyChanges } = await import('../../src/catalog.js');
+  const p = (id, more) => ({ id, handle: id, title: id, price: 100, status: 'Active', ...more });
+  const saved = [p('a'), p('b'), p('c'), p('d')];
+  assert.deepEqual(applyChanges(saved, []), saved);
+  const now = applyChanges(saved, [
+    p('a', { price: 250 }), p('b', { status: 'Draft' }), p('c', { status: 'Archived', deleted: true }), p('e'), p('f', { status: 'Draft' })
+  ]);
+  assert.deepEqual(now.map(x => [x.id, x.price]), [['a', 250], ['d', 100], ['e', 100]]);
+});

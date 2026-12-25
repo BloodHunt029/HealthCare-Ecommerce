@@ -2,9 +2,9 @@
 // Writes dist/sitemap.xml, dist/robots.txt and dist/catalog.json after `vite build`.
 //
 // Published products are read from Firestore (public read, via the REST API, so no credentials are
-// needed). catalog.json is the copy the site shows only when a shopper can't reach Firestore.
-// If Firestore can't be reached during the build, products are left out with a warning; the build
-// doesn't fail.
+// needed). Shoppers load their products from catalog.json (see src/catalog.js).
+// If Firestore can't be reached, a hosted build fails, so the previous version of the site stays up
+// instead of one without products. On your own computer it is only a warning.
 //
 // Site address: SITE_URL env var (e.g. https://health-care-ecommerce.vercel.app), else the domain in Store Settings,
 // else health-care-ecommerce.vercel.app.
@@ -13,7 +13,7 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { productSlug, slugify, LEGAL_PAGES } from '../src/routing.js';
-import { deduplicateProducts, isPublished } from '../src/catalog.js';
+import { PUBLISHED_STATUS, deduplicateProducts, isPublished } from '../src/catalog.js';
 import { withProductBrand } from '../src/storeName.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -47,8 +47,11 @@ function decode(v) {
 }
 const decodeFields = (fields) => Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, decode(v)]));
 
-async function fetchJson(url) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+async function fetchJson(url, body) {
+  const res = await fetch(url, {
+    signal: AbortSignal.timeout(30000),
+    ...(body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  });
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
   return res.json();
 }
@@ -58,20 +61,24 @@ async function loadFirestore(projectId) {
   const getDoc = async (p) => {
     try { return decodeFields((await fetchJson(`${base}/${p}`)).fields || {}); } catch { return null; }
   };
-  const products = [];
-  let pageToken = '';
-  do {
-    const page = await fetchJson(`${base}/healthcare_products?pageSize=300${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`);
-    for (const d of page.documents || []) {
-      products.push({ id: d.name.split('/').pop(), ...decodeFields(d.fields || {}), _updated: d.updateTime });
+  // Changes made from a little before this moment are read again by the shopper's browser
+  const savedAt = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+  const rows = await fetchJson(`${base}:runQuery`, {
+    structuredQuery: {
+      from: [{ collectionId: 'healthcare_products' }],
+      where: { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: PUBLISHED_STATUS } } }
     }
-    pageToken = page.nextPageToken || '';
-  } while (pageToken);
+  });
+  const products = rows.filter(r => r.document).map(({ document: d }) => {
+    const { changedAt: _changedAt, ...product } = decodeFields(d.fields || {});
+    return { ...product, id: d.name.split('/').pop(), _updated: d.updateTime };
+  });
   const [settings, layout] = await Promise.all([
     getDoc('healthcare_store/aeon_settings'),
     getDoc('healthcare_store/aeon_layout')
   ]);
   return {
+    savedAt,
     products,
     settings: settings?.data || null,
     layout: layout?.data || null
@@ -88,7 +95,7 @@ async function main() {
   const env = { ...readEnvFile(), ...process.env };
   const projectId = env.VITE_FIREBASE_PROJECT_ID || 'healthcareecommerce';
 
-  let live = { products: [], settings: null, layout: null };
+  let live = { savedAt: null, products: [], settings: null, layout: null };
   try {
     live = await loadFirestore(projectId);
     console.log(`sitemap: ${live.products.length} product documents read from Firestore`);
@@ -99,8 +106,15 @@ async function main() {
   // Same rules as the storefront: only published products, one entry each
   const products = deduplicateProducts(live.products.filter(isPublished));
   if (products.length) {
-    writeFileSync(path.join(distDir, 'catalog.json'), JSON.stringify(products.map(({ _updated, ...p }) => withProductBrand(p))));
+    writeFileSync(path.join(distDir, 'catalog.json'), JSON.stringify({
+      savedAt: live.savedAt,
+      products: products.map(({ _updated, ...p }) => withProductBrand(p))
+    }));
     console.log(`catalogue: saved ${products.length} published products to dist/catalog.json`);
+  } else if (process.env.VERCEL || process.env.CI) {
+    console.error('catalogue: no products could be read, so this build is stopped and the current site stays up. Try again later.');
+    process.exitCode = 1;
+    return;
   }
 
   const domain = (env.SITE_URL || (live.settings?.domain ? `https://${live.settings.domain}` : 'https://health-care-ecommerce.vercel.app'))

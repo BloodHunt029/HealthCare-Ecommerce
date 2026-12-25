@@ -94,7 +94,7 @@ async function readProducts() {
     (page.documents || []).forEach(d => out.push({ ...decodeFields(d.fields || {}), id: d.name.split('/').pop() }));
     token = page.nextPageToken || '';
   } while (token);
-  return out;
+  return out.filter(p => !p.deleted);
 }
 
 async function main() {
@@ -120,7 +120,7 @@ async function main() {
   writeFileSync(backup, JSON.stringify(products));
   console.log(`Backup saved to ${backup}`);
   const batch = db.batch(); // all changes apply together or not at all
-  plan.forEach(c => batch.update(db.collection('healthcare_products').doc(c.id), c.set));
+  plan.forEach(c => batch.update(db.collection('healthcare_products').doc(c.id), { ...c.set, changedAt: new Date() }));
   await batch.commit();
   console.log(`Done: ${plan.length} changes applied.`);
 }

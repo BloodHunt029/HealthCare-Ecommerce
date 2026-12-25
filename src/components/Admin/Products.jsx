@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 
 export default function Products() {
-  const { products, addProduct, updateProduct, deleteProduct, importProducts, storeSettings, layout } = useContext(AppContext);
+  const { products, addProduct, updateProduct, deleteProduct, importProducts, storeSettings, layout, showConfirm, showToast } = useContext(AppContext);
   
   // Navigation & list filters
   const [selectedProductId, setSelectedProductId] = useState('');

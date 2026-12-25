@@ -54,7 +54,9 @@ test('finalizeOrder reduces stock, updates customer, assigns invoice, and runs o
   assert.equal(first.alreadyFinalized, false);
 
   assert.equal(db.data('healthcare_products/bed').stock, 2);
-  assert.deepEqual(db.data('healthcare_products/cane'), { id: 'cane', title: 'Quad Cane', price: 1350, stock: 3 });
+  const { changedAt, ...cane } = db.data('healthcare_products/cane');
+  assert.deepEqual(cane, { id: 'cane', title: 'Quad Cane', price: 1350, stock: 3 });
+  assert.ok(changedAt instanceof Date, 'shoppers are told about the new stock');
   // product without tracked stock is left alone
   assert.deepEqual(db.data('healthcare_products/walker'), { id: 'walker', title: 'Walker', price: 2450 });
 

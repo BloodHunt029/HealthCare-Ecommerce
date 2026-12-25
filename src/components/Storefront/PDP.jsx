@@ -10,7 +10,7 @@ import { maxQuantity } from '../../cart';
 const FILLER_SPECS = ['high clinical grade durability', 'certified patient safety'];
 
 export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
-  const { storeProducts: products, cart, addToCart, wishlist, toggleWishlist, storeSettings, showToast } = useContext(AppContext);
+  const { storeProducts: products, catalogSettled, cart, addToCart, wishlist, toggleWishlist, storeSettings, showToast } = useContext(AppContext);
   const [product, setProduct] = useState(null);
   
   // States
@@ -43,11 +43,16 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  // Fetch product on load
+  // Show the product, and keep it current while it is open
+  useEffect(() => {
+    setProduct(products.find(p => p.id === productId) || null); // null once it is taken off sale
+  }, [productId, products]);
+
+  // A different product starts with fresh choices; a price or stock update keeps them
+  const productKnown = !!product;
   useEffect(() => {
     const found = products.find(p => p.id === productId);
     if (found) {
-      setProduct(found);
       if (found.category === 'Home Care' && found.title.includes('Diapers')) {
         setSelectedVariant('Large (L)');
       } else {
@@ -57,7 +62,8 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
       setActiveImageIndex(0);
       setActiveTabTab('description');
     }
-  }, [productId, products]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [productId, productKnown]);
 
   // Listen for custom selection event from suggestions
   useEffect(() => {
@@ -75,9 +81,9 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
 
   if (!product) {
     return (
-      <div style={{ maxWidth: '1280px', margin: '2rem auto', padding: '0 1.5rem', textAlign: 'center' }}>
-        <p>Loading product details...</p>
-        <button className="btn btn-primary" onClick={() => setSelectedProductId(null)}>Back to Catalog</button>
+      <div className="cart-empty" role="status">
+        <p>{catalogSettled ? 'This product is no longer available.' : 'Loading…'}</p>
+        <button type="button" className="btn btn-primary" onClick={() => setSelectedProductId(null)}>Browse products</button>
       </div>
     );
   }

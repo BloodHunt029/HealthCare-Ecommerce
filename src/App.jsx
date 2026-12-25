@@ -6,7 +6,7 @@ import Catalog from './components/Storefront/Catalog';
 import PDP from './components/Storefront/PDP';
 import { CartDrawer, Checkout } from './components/Storefront/CartCheckout';
 import Services from './components/Storefront/Services';
-import BlogFAQ from './components/Storefront/BlogFAQ';
+import HelpPage from './components/Storefront/HelpPage';
 import UserPortal from './components/Storefront/UserPortal';
 import SEOManager from './components/Storefront/SEOManager';
 import RequestCallbackWidget from './components/Storefront/RequestCallbackWidget';
@@ -197,6 +197,7 @@ function AppContent() {
   React.useEffect(() => {
     if (viewMode !== 'storefront' || pendingProductSlug || pendingCollectionSlug) return;
     const product = selectedProductId ? products.find(p => p.id === selectedProductId) : null;
+    if (selectedProductId && !product) return; // taken off sale while open: keep the address
     const path = pathFor({ tab: activeTab, product, productId: selectedProductId, category: currentCategory, layout, orderId: trackOrderId, legalPage });
     const mode = navModeRef.current;
     navModeRef.current = 'push';
@@ -298,19 +299,18 @@ function AppContent() {
 
             {activeTab === 'services' && <Services />}
             
-            {activeTab === 'blog' && <BlogFAQ mode="blog" />}
-            
-            {activeTab === 'faq' && <BlogFAQ mode="faq" />}
+            {(activeTab === 'blog' || activeTab === 'faq') && <HelpPage key={activeTab} onNavigate={navigateTo} />}
             
             {activeTab === 'userPortal' && (
               <UserPortal 
                 setSelectedProductId={setSelectedProductId}
                 setActiveTab={setActiveTab}
                 toggleCartOpen={toggleCartOpen}
+                onNavigate={navigateTo}
               />
             )}
 
-            {activeTab === 'checkout' && <Checkout setActiveTab={setActiveTab} />}
+            {activeTab === 'checkout' && <Checkout setActiveTab={setActiveTab} onNavigate={navigateTo} />}
 
             {activeTab === 'track' && (
               <OrderTracking
@@ -865,8 +865,7 @@ function AppContent() {
                     )
                   )}
                   {activeTab === 'services' && <Services />}
-                  {activeTab === 'blog' && <BlogFAQ mode="blog" />}
-                  {activeTab === 'faq' && <BlogFAQ mode="faq" />}
+                  {(activeTab === 'blog' || activeTab === 'faq') && <HelpPage />}
                   {activeTab === 'userPortal' && <UserPortal setSelectedProductId={setSelectedProductId} setActiveTab={setActiveTab} toggleCartOpen={toggleCartOpen} />}
                 </main>
               </div>

@@ -4,15 +4,13 @@ import { AppContext } from '../../context/AppContext';
 import { callFunction } from '../../config/firebase';
 import { formatPrice, imageUrl } from '../../catalog';
 import { cartLines, cartTotals, checkoutErrors, couponProblem, mobileNumber, paymentMethods, storeUpiId } from '../../cart';
+import { phoneHref, whatsappHref } from '../../contact';
+import Field from './Field';
 
 function useCart() {
   const { cart, storeProducts, catalogSettled } = useContext(AppContext);
   return useMemo(() => cartLines(cart, storeProducts, catalogSettled), [cart, storeProducts, catalogSettled]);
 }
-
-const phoneHref = (settings) => `tel:${String(settings?.storePhone || '').replace(/[^\d+]/g, '')}`;
-const whatsappHref = (settings, text) =>
-  `https://wa.me/${String(settings?.whatsappPhone || settings?.storePhone || '').replace(/\D/g, '')}?text=${encodeURIComponent(text)}`;
 
 function CartLines({ lines, disabled = false }) {
   const { updateCartQty, removeFromCart } = useContext(AppContext);
@@ -126,16 +124,6 @@ export function CartDrawer({ isOpen, toggleCartOpen, setActiveTab, setSelectedPr
   );
 }
 
-function Field({ id, label, error, optional, hint, ...input }) {
-  return (
-    <div className="form-group">
-      <label className="form-label" htmlFor={id}>{label}{optional && <span className="optional"> (optional)</span>}</label>
-      <input id={id} className="form-input" aria-invalid={error ? true : undefined} aria-describedby={error || hint ? `${id}-note` : undefined} {...input} />
-      {(error || hint) && <div id={`${id}-note`} className={error ? 'field-error' : 'field-hint'}>{error || hint}</div>}
-    </div>
-  );
-}
-
 const loadRazorpay = () => new Promise((resolve) => {
   if (window.Razorpay) return resolve(true);
   const script = document.createElement('script');
@@ -145,7 +133,7 @@ const loadRazorpay = () => new Promise((resolve) => {
   document.body.appendChild(script);
 });
 
-export function Checkout({ setActiveTab }) {
+export function Checkout({ setActiveTab, onNavigate }) {
   const {
     cart, clearCart, recordPlacedOrder, discounts, storeSettings, showToast,
     authUser, customerProfile, userAddresses, addUserAddress
@@ -324,7 +312,7 @@ export function Checkout({ setActiveTab }) {
     }
   };
 
-  if (placedOrder) return <OrderPlaced order={placedOrder} setActiveTab={setActiveTab} />;
+  if (placedOrder) return <OrderPlaced order={placedOrder} setActiveTab={setActiveTab} onNavigate={onNavigate} />;
 
   if (lines.length === 0) {
     return (
@@ -431,7 +419,7 @@ export function Checkout({ setActiveTab }) {
   );
 }
 
-function OrderPlaced({ order, setActiveTab }) {
+function OrderPlaced({ order, setActiveTab, onNavigate }) {
   const { storeSettings } = useContext(AppContext);
   const upiId = storeUpiId(storeSettings);
   const paid = order.paymentStatus === 'paid';
@@ -470,7 +458,8 @@ function OrderPlaced({ order, setActiveTab }) {
         </section>
 
         <div className="order-placed-actions">
-          <a className="btn btn-primary" href={`/track/${encodeURIComponent(order.id)}`}>Track order</a>
+          <a className="btn btn-primary" href={`/track/${encodeURIComponent(order.id)}`}
+            onClick={(e) => { if (onNavigate && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onNavigate(`/track/${encodeURIComponent(order.id)}`); } }}>Track order</a>
           <a className="btn btn-outline" target="_blank" rel="noopener noreferrer" href={whatsappHref(storeSettings, `Hello, I have a question about order ${order.id}.`)}><MessageSquare size={18} aria-hidden="true" /> WhatsApp us</a>
           <button type="button" className="btn btn-outline" onClick={() => window.print()}><Printer size={18} aria-hidden="true" /> Print</button>
           <button type="button" className="btn btn-ghost" onClick={() => setActiveTab('home')}>Continue shopping</button>

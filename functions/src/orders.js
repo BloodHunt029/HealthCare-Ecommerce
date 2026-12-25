@@ -97,7 +97,7 @@ export async function finalizeOrder(db, orderId, { paymentStatus, paymentFields 
       if (!base || typeof base.stock !== 'number') return; // deleted product or untracked stock
       if (qty > base.stock) shortfalls.push(`${base.title || id} (ordered ${qty}, had ${base.stock})`);
       const newStock = Math.max(0, base.stock - qty);
-      tx.update(productRefs[i], { stock: newStock });
+      tx.update(productRefs[i], { stock: newStock, changedAt: new Date() }); // changedAt: shoppers see the new stock
     });
 
     if (discountsSnap) {

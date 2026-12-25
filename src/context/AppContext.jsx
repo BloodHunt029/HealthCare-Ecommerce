@@ -1,7 +1,7 @@
 import React, { createContext, useState, useEffect, useMemo, useRef } from 'react';
 import { buildOrderMessage, whatsappLink, whatsappNumber } from '../whatsappMessages';
-import { db, auth, doc, setDoc, getDoc, onSnapshot, collection, deleteDoc, onIdTokenChanged, signOut, query, where } from '../config/firebase';
-import { PUBLISHED_STATUS, isPublished, deduplicateProducts, allCopyIds } from '../catalog';
+import { db, auth, serverTimestamp, doc, setDoc, getDoc, onSnapshot, collection, deleteDoc, onIdTokenChanged, signOut, query, where } from '../config/firebase';
+import { PUBLISHED_STATUS, isPublished, deduplicateProducts, applyChanges, allCopyIds } from '../catalog';
 import { withStoreName, withProductBrand } from '../storeName';
 import { CheckCircle2, AlertTriangle, X, Info, HelpCircle } from 'lucide-react';
 
@@ -487,64 +487,78 @@ export const AppProvider = ({ children }) => {
     };
   }, []);
 
-  // ---------- Products: shoppers load published ones, staff load everything ----------
+  // ---------- Products (see src/catalog.js): staff load everything, shoppers the saved list plus changes ----------
   useEffect(() => {
     let cancelled = false;
+    let unsub = () => {};
+    const show = (list) => {
+      setProducts(list);
+      setProductsLoaded(true);
+    };
+    const settle = () => {
+      if (cancelled) return;
+      setProductsLoaded(true);
+      setCatalogSettled(true);
+    };
+    const readDocs = (snap) => snap.docs.map(d => {
+      const { changedAt: _changedAt, ...product } = d.data();
+      return withProductBrand({ ...product, id: d.id });
+    });
+    const cache = (list) => {
+      try { localStorage.setItem(CATALOG_CACHE_KEY, JSON.stringify(list)); } catch (err) { console.warn('Catalogue not cached:', err); }
+    };
+    const listen = (source, onDocs) => {
+      if (!db) return settle();
+      unsub = onSnapshot(source(), (snap) => {
+        // An empty answer from the local cache means "could not reach the server", not "nothing there"
+        if (!(snap.empty && snap.metadata.fromCache)) onDocs(readDocs(snap));
+        settle();
+      }, (err) => {
+        console.warn('Product sync error:', err);
+        settle();
+      });
+    };
 
-    // The catalogue saved when the site was built. First-time visitors see it at once while
-    // Firestore loads (which takes seconds), and it stays if Firestore can't be reached.
-    const loadSaved = async () => {
-      if (isStaff) return; // staff must never edit from a stale copy
+    const loadForStaff = () => listen(() => collection(db, 'healthcare_products'), (docs) => {
+      const stored = docs.filter(p => !p.deleted);
+      storedProductsRef.current = stored;
+      show(deduplicateProducts(stored));
+    });
+
+    const loadForShopper = async () => {
+      let saved = null;
       try {
         const res = await fetch('/catalog.json');
-        const list = await res.json();
-        if (!cancelled && Array.isArray(list) && list.length) {
-          setProducts(prev => (prev.length ? prev : list));
-          setProductsLoaded(true);
-        }
+        const data = await res.json();
+        if (data?.savedAt && data.products?.length) saved = data;
       } catch (err) {
         console.warn('Saved catalogue not available:', err);
       }
-    };
-    const saved = products.length === 0 ? loadSaved() : Promise.resolve();
-    const settleWithSaved = () => saved.then(() => {
-      if (cancelled || isStaff) return;
-      setProductsLoaded(true);
-      setCatalogSettled(true);
-    });
-
-    if (!db) {
-      settleWithSaved();
-      return () => { cancelled = true; };
-    }
-
-    const all = collection(db, 'healthcare_products');
-    const unsub = onSnapshot(isStaff ? all : query(all, where('status', '==', PUBLISHED_STATUS)), (snap) => {
-      // An empty answer from the local cache means "could not reach the server", not "no products"
-      if (snap.empty && snap.metadata.fromCache) {
-        settleWithSaved();
+      if (cancelled) return;
+      if (!saved) {
+        // Costs one read per product, so only when the site was built without a saved list
+        listen(() => query(collection(db, 'healthcare_products'), where('status', '==', PUBLISHED_STATUS)), (docs) => {
+          const list = deduplicateProducts(docs);
+          show(list);
+          cache(list);
+        });
         return;
       }
-      const stored = snap.docs.map(d => ({ ...d.data(), id: d.id }));
-      storedProductsRef.current = stored;
-      const list = deduplicateProducts(stored).map(withProductBrand);
-      setProducts(list);
-      setProductsLoaded(true);
-      setCatalogSettled(true);
-      if (!isStaff) {
-        try { localStorage.setItem(CATALOG_CACHE_KEY, JSON.stringify(list)); } catch (err) { console.warn('Catalogue not cached:', err); }
-      }
-    }, (err) => {
-      console.warn('Product sync error:', err);
-      settleWithSaved();
-    });
+      show(saved.products);
+      cache(saved.products);
+      listen(() => query(collection(db, 'healthcare_products'), where('changedAt', '>', new Date(saved.savedAt))), (docs) => {
+        const list = applyChanges(saved.products, docs);
+        show(list);
+        if (docs.length) cache(list);
+      });
+    };
 
+    if (isStaff) loadForStaff();
+    else loadForShopper();
     return () => {
       cancelled = true;
       unsub();
     };
-    // products is only checked once, to see whether this visitor already has a cached list
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isStaff]);
 
   // ---------- Customer profile and own orders (readable only by that customer, see firestore.rules) ----------
@@ -1136,7 +1150,7 @@ export const AppProvider = ({ children }) => {
     });
 
     if (db) {
-      setDoc(doc(db, 'healthcare_products', String(newId)), newProduct).catch(err => {
+      setDoc(doc(db, 'healthcare_products', String(newId)), { ...newProduct, changedAt: serverTimestamp() }).catch(err => {
         console.error(`Error adding product ${newId} to Firestore:`, err);
       });
     }
@@ -1151,7 +1165,7 @@ export const AppProvider = ({ children }) => {
     });
 
     if (db) {
-      setDoc(doc(db, 'healthcare_products', prodId), updatedProd, { merge: true }).catch(err => {
+      setDoc(doc(db, 'healthcare_products', prodId), { ...updatedProd, changedAt: serverTimestamp() }, { merge: true }).catch(err => {
         console.error(`Error updating product ${prodId} in Firestore:`, err);
       });
     }
@@ -1165,7 +1179,7 @@ export const AppProvider = ({ children }) => {
     if (db) {
       updatedProductsList.forEach(prod => {
         if (prod && prod.id) {
-          setDoc(doc(db, 'healthcare_products', String(prod.id)), prod, { merge: true }).catch(err => {
+          setDoc(doc(db, 'healthcare_products', String(prod.id)), { ...prod, changedAt: serverTimestamp() }, { merge: true }).catch(err => {
             console.error(`Error updating product ${prod.id} in Firestore batch:`, err);
           });
         }
@@ -1182,9 +1196,10 @@ export const AppProvider = ({ children }) => {
     });
 
     if (db) {
-      // Remove duplicate copies too, otherwise the product would come back
+      // Marked, not removed: shoppers have to be told it is gone (see src/catalog.js).
+      // Duplicate copies too, otherwise the product would come back.
       allCopyIds(storedProductsRef.current, prodId).forEach(copyId => {
-        deleteDoc(doc(db, 'healthcare_products', copyId)).catch(err => {
+        setDoc(doc(db, 'healthcare_products', copyId), { deleted: true, status: 'Archived', changedAt: serverTimestamp() }, { merge: true }).catch(err => {
           console.error(`Error deleting product ${copyId} from Firestore:`, err);
         });
       });
@@ -1219,7 +1234,7 @@ export const AppProvider = ({ children }) => {
 
       if (db) {
         toWrite.forEach(prod => {
-          setDoc(doc(db, 'healthcare_products', String(prod.id)), prod, { merge: true }).catch(err => {
+          setDoc(doc(db, 'healthcare_products', String(prod.id)), { ...prod, changedAt: serverTimestamp() }, { merge: true }).catch(err => {
             console.error(`Error importing product ${prod.id} to Firestore:`, err);
           });
         });
