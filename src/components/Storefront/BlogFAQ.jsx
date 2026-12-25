@@ -29,7 +29,7 @@ export default function BlogFAQ({ mode = 'all' }) {
   const [showBlogModal, setShowBlogModal] = useState(false);
   const [newBlogTitle, setNewBlogTitle] = useState('');
   const [newBlogCategory, setNewBlogCategory] = useState('Caregiver Support');
-  const [newBlogAuthor, setNewBlogAuthor] = useState('AeonCare Specialist');
+  const [newBlogAuthor, setNewBlogAuthor] = useState('AyuMedCare Specialist');
   const [newBlogSummary, setNewBlogSummary] = useState('');
   const [newBlogContent, setNewBlogContent] = useState('');
 
@@ -209,7 +209,7 @@ export default function BlogFAQ({ mode = 'all' }) {
               </div>
               <div>
                 <span style={{ fontSize: '0.9rem', fontWeight: '700', color: 'hsl(var(--text-main))', display: 'block' }}>{selectedBlog.author}</span>
-                <span style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))' }}>AeonCare Certified Clinical Contributor</span>
+                <span style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))' }}>AyuMedCare contributor</span>
               </div>
             </div>
             

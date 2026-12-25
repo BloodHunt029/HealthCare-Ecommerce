@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 
 export default function Orders() {
-  const { orders, products, customers, setCustomers, createOrder, updateOrderStatus, updatePaymentStatus, exportToCSV, showConfirm, showToast } = useContext(AppContext);
+  const { orders, products, customers, setCustomers, createOrder, updateOrderStatus, updatePaymentStatus, exportToCSV, showConfirm, showToast, storeSettings } = useContext(AppContext);
   const [isRefunding, setIsRefunding] = useState(false);
   
   // View Toggle: Table View vs Shopify Create Order Page View
@@ -335,7 +335,7 @@ export default function Orders() {
           <div class="label-box">
             <div class="header">
               <div>
-                <strong>AeonCare Ship Label</strong><br/>
+                <strong>${storeSettings?.storeName || 'AyuMedCare'} Ship Label</strong><br/>
                 Express Courier Services
               </div>
               <div class="qr-mock"></div>
@@ -387,9 +387,9 @@ export default function Orders() {
           <div class="invoice-card">
             <div class="header">
               <div>
-                <div class="logo">AeonCare Healthcare</div>
-                <div>Aeon Healthcare Pvt Ltd, Porur, Chennai - 600089</div>
-                <div><strong>GSTIN:</strong> 33AAAAA0000A1Z5 | <strong>PAN:</strong> AAAAA0000A</div>
+                <div class="logo">${storeSettings?.storeName || 'AyuMedCare'}</div>
+                <div>${[storeSettings?.legalEntityName, storeSettings?.addressLine1, storeSettings?.addressLine2, storeSettings?.city, storeSettings?.pincode].filter(Boolean).join(', ')}</div>
+                <div><strong>GSTIN:</strong> ${storeSettings?.gstNumber || ''} | <strong>PAN:</strong> ${storeSettings?.panNumber || ''}</div>
               </div>
               <div style="text-align: right;">
                 <h2 style="margin: 0; color: #0d9488;">TAX INVOICE</h2>

@@ -1,0 +1,108 @@
+// Cart rules shown to shoppers. The server (functions/src/pricing.js) prices every order again and
+// has the final say; functions/test/cart.test.js checks that both give the same totals.
+
+export const MAX_QTY = 99;
+export const DEFAULT_FREE_SHIPPING_THRESHOLD = 2000;
+export const DEFAULT_SHIPPING_FEE = 150;
+
+/** How many of a product one order can contain: 0 means out of stock. */
+export const maxQuantity = (product) =>
+  typeof product?.stock === 'number' ? Math.max(0, Math.min(product.stock, MAX_QTY)) : MAX_QTY;
+
+export const cartItemKey = (item) =>
+  item.cartItemId || `${item.id}_${item.type || 'buy'}_${item.variant ? String(item.variant).replace(/\s+/g, '_') : 'std'}`;
+
+/**
+ * Cart lines with today's price and stock. `catalogReady` is false until the live catalogue has
+ * loaded; before that, a missing product isn't reported as unavailable.
+ */
+export function cartLines(cart, products, catalogReady) {
+  const byId = new Map(products.map(p => [String(p.id), p]));
+  const inCart = new Map();
+  cart.forEach(i => inCart.set(String(i.id), (inCart.get(String(i.id)) || 0) + i.qty));
+
+  return cart.map(item => {
+    const product = byId.get(String(item.id));
+    // Sizes of one product share its stock
+    const others = inCart.get(String(item.id)) - item.qty;
+    const max = product ? Math.max(0, maxQuantity(product) - others) : item.qty;
+    let problem = null;
+    if (!product && catalogReady) problem = 'No longer available. Please remove it.';
+    else if (product && maxQuantity(product) === 0) problem = 'Out of stock. Please remove it.';
+    else if (product && item.qty > max) problem = `Only ${maxQuantity(product)} in stock. Please reduce the quantity.`;
+    const price = Number(product?.price ?? item.price) || 0;
+    return {
+      key: cartItemKey(item), id: item.id, qty: item.qty, variant: item.variant || null, type: item.type || 'buy',
+      title: product?.title || item.title, image: product?.image || item.image,
+      price, lineTotal: price * item.qty, max, problem
+    };
+  });
+}
+
+const round = (n) => Math.round(n * 100) / 100;
+const typeOf = (coupon) => coupon.discountType || coupon.type || 'percentage';
+
+/** Why a coupon can't be used, or null. */
+export function couponProblem(coupon, subtotal) {
+  if (!coupon || (coupon.active ?? coupon.isActive ?? false) !== true) return 'This coupon code is not valid.';
+  if (subtotal < (Number(coupon.minOrder) || 0)) {
+    return `This coupon needs an order of at least ₹${Number(coupon.minOrder).toLocaleString('en-IN')}.`;
+  }
+  const limit = Number(coupon.limit) || 0;
+  if (limit > 0 && (Number(coupon.usageCount) || 0) >= limit) return 'This coupon has been fully used.';
+  return null;
+}
+
+export function cartTotals(lines, settings, coupon) {
+  const subtotal = round(lines.reduce((sum, l) => sum + l.lineTotal, 0));
+  const applied = coupon && !couponProblem(coupon, subtotal) ? coupon : null;
+  const value = Math.max(0, Number(applied?.value) || 0);
+
+  let discount = 0;
+  if (applied && typeOf(applied) === 'percentage') discount = round(subtotal * Math.min(value, 100) / 100);
+  if (applied && typeOf(applied) === 'fixed') discount = Math.min(value, subtotal);
+
+  const threshold = Number(settings?.freeShippingThreshold ?? DEFAULT_FREE_SHIPPING_THRESHOLD);
+  const fee = Number(settings?.shippingFee ?? DEFAULT_SHIPPING_FEE);
+  const freeShipping = lines.length === 0 || subtotal >= threshold || (applied && typeOf(applied) === 'freeship');
+  const shipping = freeShipping ? 0 : fee;
+  return { subtotal, discount, shipping, total: round(Math.max(0, subtotal - discount + shipping)), toFreeShipping: freeShipping ? 0 : round(threshold - subtotal) };
+}
+
+/** 10-digit Indian mobile number, or '' if it isn't one. Accepts +91 and 0 prefixes. */
+export const mobileNumber = (phone) => {
+  const digits = String(phone || '').replace(/\D/g, '').replace(/^(?:91|0)(?=\d{10}$)/, '');
+  return /^[6-9]\d{9}$/.test(digits) ? digits : '';
+};
+
+/** Problems with the checkout form, by field. Empty when it can be submitted. */
+export function checkoutErrors(form) {
+  const errors = {};
+  const empty = (v) => !String(v || '').trim();
+  if (empty(form.name)) errors.name = 'Enter the name of the person receiving the order.';
+  if (!mobileNumber(form.phone)) errors.phone = 'Enter a 10-digit mobile number.';
+  if (!empty(form.email) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) errors.email = 'Check this email address, or leave it empty.';
+  if (empty(form.address)) errors.address = 'Enter the house number, street and area.';
+  if (empty(form.city)) errors.city = 'Enter the city or town.';
+  if (!/^[1-9]\d{5}$/.test(form.pincode)) errors.pincode = 'Enter a 6-digit pincode.';
+  if (form.gst) {
+    if (empty(form.gstCompany)) errors.gstCompany = 'Enter the registered business name.';
+    if (!/^\d{2}[A-Z0-9]{13}$/i.test(String(form.gstNumber || '').trim())) errors.gstNumber = 'Enter the 15-character GSTIN.';
+  }
+  return errors;
+}
+
+// Placeholder UPI ID from the original demo settings: never ask a customer to pay it
+const DEMO_UPI = 'aeoncare@okicici';
+export const storeUpiId = (settings) => {
+  const id = String(settings?.upiId || '').trim();
+  return id.includes('@') && id !== DEMO_UPI ? id : '';
+};
+
+export function paymentMethods(settings) {
+  return [
+    settings?.enableRazorpay !== false && { id: 'razorpay', title: 'Pay online', note: 'UPI, card or net banking, through Razorpay' },
+    settings?.enableUpiDirect !== false && storeUpiId(settings) && { id: 'upi', title: 'UPI transfer', note: 'Pay from your UPI app after ordering. We confirm it before dispatch.' },
+    settings?.enableCod !== false && { id: 'cod', title: 'Cash on delivery', note: 'Pay when your order arrives' }
+  ].filter(Boolean);
+}

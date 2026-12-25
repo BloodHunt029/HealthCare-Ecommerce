@@ -14,7 +14,7 @@ export default function StoreSettings() {
   const [activeSettingsTab, setActiveSettingsTab] = useState('payments');
 
   // Form states initialized from storeSettings
-  const [storeName, setStoreName] = useState(storeSettings?.storeName || 'AeonCare');
+  const [storeName, setStoreName] = useState(storeSettings?.storeName || 'AyuMedCare');
   const [slogan, setSlogan] = useState(storeSettings?.slogan || 'Caring for your family, right at home.');
   const [storeEmail, setStoreEmail] = useState(storeSettings?.storeEmail || 'support@aeoncare.in');
   const [storePhone, setStorePhone] = useState(storeSettings?.storePhone || '+91 98401 23456');
@@ -30,7 +30,7 @@ export default function StoreSettings() {
   const [country, setCountry] = useState(storeSettings?.country || 'India');
 
   const [taxRate, setTaxRate] = useState(storeSettings?.taxRate || 12);
-  const [gstNumber, setGstNumber] = useState(storeSettings?.gstNumber || '33AAAAA0000A1Z5');
+  const [gstNumber, setGstNumber] = useState(storeSettings?.gstNumber || '');
   const [taxMode, setTaxMode] = useState(storeSettings?.taxMode || 'inclusive');
 
   const [currencySymbol, setCurrencySymbol] = useState(storeSettings?.currencySymbol || '₹');
@@ -42,7 +42,7 @@ export default function StoreSettings() {
   const [razorpayKeyId, setRazorpayKeyId] = useState(storeSettings?.razorpayKeyId || 'rzp_test_98401234567890');
   const [razorpayKeySecret, setRazorpayKeySecret] = useState(storeSettings?.razorpayKeySecret || '');
   const [razorpayMode, setRazorpayMode] = useState(storeSettings?.razorpayMode || 'test');
-  const [razorpayMerchantName, setRazorpayMerchantName] = useState(storeSettings?.razorpayMerchantName || 'AeonCare Healthcare Supply');
+  const [razorpayMerchantName, setRazorpayMerchantName] = useState(storeSettings?.razorpayMerchantName || 'AyuMedCare');
 
   const [enablePayPal, setEnablePayPal] = useState(storeSettings?.enablePayPal !== undefined ? storeSettings.enablePayPal : true);
   const [paypalClientId, setPaypalClientId] = useState(storeSettings?.paypalClientId || 'client_id_paypal_aeoncare_98401');
@@ -71,7 +71,7 @@ export default function StoreSettings() {
   useEffect(() => {
     if (storeSettings && (!isInitialized.current || storeSettings.updatedAt)) {
       isInitialized.current = true;
-      setStoreName(storeSettings.storeName || 'AeonCare');
+      setStoreName(storeSettings.storeName || 'AyuMedCare');
       setSlogan(storeSettings.slogan || 'Caring for your family, right at home.');
       setStoreEmail(storeSettings.storeEmail || 'support@aeoncare.in');
       setStorePhone(storeSettings.storePhone || '+91 98401 23456');
@@ -84,7 +84,7 @@ export default function StoreSettings() {
       setPincode(storeSettings.pincode || '600089');
       setCountry(storeSettings.country || 'India');
       setTaxRate(storeSettings.taxRate || 12);
-      setGstNumber(storeSettings.gstNumber || '33AAAAA0000A1Z5');
+      setGstNumber(storeSettings.gstNumber || '');
       setTaxMode(storeSettings.taxMode || 'inclusive');
       setCurrencySymbol(storeSettings.currencySymbol || '₹');
       setCurrencyCode(storeSettings.currencyCode || 'INR');
@@ -93,7 +93,7 @@ export default function StoreSettings() {
       setRazorpayKeyId(storeSettings.razorpayKeyId || 'rzp_test_98401234567890');
       setRazorpayKeySecret(storeSettings.razorpayKeySecret || '');
       setRazorpayMode(storeSettings.razorpayMode || 'test');
-      setRazorpayMerchantName(storeSettings.razorpayMerchantName || 'AeonCare Healthcare Supply');
+      setRazorpayMerchantName(storeSettings.razorpayMerchantName || 'AyuMedCare');
       setEnablePayPal(storeSettings.enablePayPal !== undefined ? storeSettings.enablePayPal : true);
       setPaypalClientId(storeSettings.paypalClientId || 'client_id_paypal_aeoncare_98401');
       setPaypalSecretKey(storeSettings.paypalSecretKey || '');
@@ -328,7 +328,7 @@ export default function StoreSettings() {
                         className="form-input" 
                         value={razorpayMerchantName} 
                         onChange={(e) => setRazorpayMerchantName(e.target.value)} 
-                        placeholder="e.g. AeonCare Healthcare Supply" 
+                        placeholder="e.g. AyuMedCare" 
                       />
                     </div>
                   </div>
@@ -496,7 +496,7 @@ export default function StoreSettings() {
                     className="form-input" 
                     value={storeName} 
                     onChange={(e) => setStoreName(e.target.value)} 
-                    placeholder="e.g. AeonCare"
+                    placeholder="e.g. AyuMedCare"
                   />
                 </div>
                 <div className="form-group" style={{ marginBottom: 0 }}>
@@ -541,7 +541,7 @@ export default function StoreSettings() {
                 </p>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
                   {[
-                    ['legalEntityName', 'Registered business name', 'e.g. Aeon Healthcare Pvt Ltd'],
+                    ['legalEntityName', 'Registered business name', 'e.g. AyuMedCare'],
                     ['policyEffectiveDate', 'Policies effective from', 'e.g. 1 January 2027'],
                     ['grievanceOfficerName', 'Grievance officer name', 'Full name'],
                     ['grievanceOfficerEmail', 'Grievance officer email', 'grievance@yourdomain.in'],

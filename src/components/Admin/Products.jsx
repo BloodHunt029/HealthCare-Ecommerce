@@ -24,7 +24,7 @@ export default function Products() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState('Home Care');
-  const [brand, setBrand] = useState('AEONCARE');
+  const [brand, setBrand] = useState('AyuMedCare');
   const [sku, setSku] = useState('');
   const [barcode, setBarcode] = useState('');
   const [allowBackorder, setAllowBackorder] = useState(false);
@@ -55,7 +55,7 @@ export default function Products() {
 
   // Right sidebar fields
   const [status, setStatus] = useState('Active'); // Active | Draft | Archived
-  const [vendor, setVendor] = useState('AEONCARE');
+  const [vendor, setVendor] = useState('AyuMedCare');
   const [productType, setProductType] = useState('None');
   const [tags, setTags] = useState('beds, medical, homecare');
   const [weight, setWeight] = useState('15.0');
@@ -74,7 +74,7 @@ export default function Products() {
     setTitle(prod.title);
     setDescription(prod.description || '');
     setCategory(prod.category);
-    setBrand(prod.brand || 'AEONCARE');
+    setBrand(prod.brand || 'AyuMedCare');
     setSku(prod.sku || `AC${prod.id ? String(prod.id).replace(/\D/g, '') || '9983' : '9983'}`);
     setBarcode(prod.barcode || '');
     setAllowBackorder(Boolean(prod.allowBackorder));
@@ -110,7 +110,7 @@ export default function Products() {
     setImageAlt(prod.seo?.imageAlt || prod.title);
 
     setStatus(prod.stock > 0 || prod.allowBackorder ? 'Active' : 'Draft');
-    setVendor(prod.brand || 'AEONCARE');
+    setVendor(prod.brand || 'AyuMedCare');
     setProductType(prod.productType || 'None');
   };
 
@@ -121,7 +121,7 @@ export default function Products() {
     setTitle('');
     setDescription('');
     setCategory('Home Care');
-    setBrand('AEONCARE');
+    setBrand('AyuMedCare');
     setSku(`AC${Math.floor(1000 + Math.random() * 9000)}`);
     setBarcode('');
     setAllowBackorder(false);
@@ -146,7 +146,7 @@ export default function Products() {
     setImageAlt('');
 
     setStatus('Active');
-    setVendor('AEONCARE');
+    setVendor('AyuMedCare');
     setProductType('None');
     setTags('beds, medical');
     setWeight('10.0');
@@ -314,7 +314,7 @@ export default function Products() {
       row[0] = escapeCsvVal(p.handle || p.title.toLowerCase().replace(/[^a-z0-9]+/g, '-'));
       row[1] = escapeCsvVal(p.title || '');
       row[2] = escapeCsvVal(p.description || '');
-      row[3] = escapeCsvVal(p.brand || 'AEONCARE');
+      row[3] = escapeCsvVal(p.brand || 'AyuMedCare');
       row[4] = escapeCsvVal(p.category || 'Home Care');
       row[5] = escapeCsvVal(p.category || 'Home Care');
       row[6] = escapeCsvVal(p.tags || 'medical');
@@ -352,7 +352,7 @@ export default function Products() {
     row1[0] = escapeCsvVal('oxygen-concentrator-5l');
     row1[1] = escapeCsvVal('Oxygen Concentrator 5L');
     row1[2] = escapeCsvVal('<p>Medical grade 5L continuous oxygen concentrator.</p>');
-    row1[3] = escapeCsvVal('AEONCARE');
+    row1[3] = escapeCsvVal('AyuMedCare');
     row1[4] = escapeCsvVal('Medical Devices');
     row1[5] = escapeCsvVal('Medical Devices');
     row1[6] = escapeCsvVal('oxygen, respiratory');
@@ -471,7 +471,7 @@ export default function Products() {
           const rawQty = qtyIdx !== -1 ? parseInt(r[qtyIdx], 10) || 10 : 10;
           const rawImage = imgIdx !== -1 && r[imgIdx] ? r[imgIdx] : 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?w=600';
           const rawCategory = catIdx !== -1 && r[catIdx] ? r[catIdx] : 'Home Care';
-          const rawVendor = vendorIdx !== -1 && r[vendorIdx] ? r[vendorIdx] : 'AEONCARE';
+          const rawVendor = vendorIdx !== -1 && r[vendorIdx] ? r[vendorIdx] : 'AyuMedCare';
           const rawSku = skuIdx !== -1 && r[skuIdx] ? r[skuIdx] : `AC${Math.floor(1000 + Math.random() * 9000)}`;
           const rawBarcode = barcodeIdx !== -1 ? r[barcodeIdx] : '';
           const rawDesc = bodyIdx !== -1 ? r[bodyIdx] : `<p>${rawTitle}</p>`;
@@ -1103,7 +1103,7 @@ export default function Products() {
                     className="form-input" 
                     value={vendor} 
                     onChange={(e) => { setVendor(e.target.value); setBrand(e.target.value); }} 
-                    placeholder="AEONCARE"
+                    placeholder="AyuMedCare"
                   />
                 </div>
 

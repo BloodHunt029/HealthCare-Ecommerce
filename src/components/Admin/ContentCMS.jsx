@@ -18,11 +18,11 @@ export default function ContentCMS() {
   const [copiedFileId, setCopiedFileId] = useState(null);
 
   const [filesList, setFilesList] = useState([
-    { id: 'f1', name: 'AeonCare_ICU_Bed_5Function_Manual.pdf', type: 'PDF Manual', size: '2.4 MB', date: '2026-07-10', category: 'Product Manuals', url: 'https://aeoncare.in/files/ICU_Bed_Manual.pdf' },
+    { id: 'f1', name: 'AyuMedCare_ICU_Bed_5Function_Manual.pdf', type: 'PDF Manual', size: '2.4 MB', date: '2026-07-10', category: 'Product Manuals', url: 'https://aeoncare.in/files/ICU_Bed_Manual.pdf' },
     { id: 'f2', name: 'Oxygen_Concentrator_10L_Prescription_Form.pdf', type: 'PDF Form', size: '850 KB', date: '2026-07-12', category: 'Prescription Forms', url: 'https://aeoncare.in/files/Oxy_Prescription_Form.pdf' },
     { id: 'f3', name: 'CDSCO_Medical_Device_License_33AAAA.pdf', type: 'Certificate', size: '1.8 MB', date: '2026-06-01', category: 'Certificates', url: 'https://aeoncare.in/files/CDSCO_License.pdf' },
     { id: 'f4', name: 'Home_Equipment_Rental_Terms_2026.pdf', type: 'Legal Doc', size: '1.1 MB', date: '2026-07-01', category: 'Legal Agreements', url: 'https://aeoncare.in/files/Rental_Terms_2026.pdf' },
-    { id: 'f5', name: 'AeonCare_Product_Catalog_Brochure.pdf', type: 'Brochure', size: '5.6 MB', date: '2026-07-15', category: 'Brochures', url: 'https://aeoncare.in/files/Catalog_Brochure.pdf' }
+    { id: 'f5', name: 'AyuMedCare_Product_Catalog_Brochure.pdf', type: 'Brochure', size: '5.6 MB', date: '2026-07-15', category: 'Brochures', url: 'https://aeoncare.in/files/Catalog_Brochure.pdf' }
   ]);
 
   const [showUploadModal, setShowUploadModal] = useState(false);
@@ -31,8 +31,8 @@ export default function ContentCMS() {
 
   // Pages & Legal Docs State
   const [pagesList, setPagesList] = useState([
-    { id: 'p1', title: 'Terms & Conditions of Equipment Sale & Rental', slug: '/pages/terms', status: 'Published', lastUpdated: '2026-07-01', views: 420, content: 'All medical devices sold or rented through AeonCare are inspected for clinical safety and certified under CDSCO guidelines...' },
-    { id: 'p2', title: 'Privacy Policy & Patient Data Security', slug: '/pages/privacy', status: 'Published', lastUpdated: '2026-06-20', views: 310, content: 'AeonCare strictly adheres to Indian HIPAA data protection standards. Patient health prescriptions and billing records are stored securely.' },
+    { id: 'p1', title: 'Terms & Conditions of Equipment Sale & Rental', slug: '/pages/terms', status: 'Published', lastUpdated: '2026-07-01', views: 420, content: 'All medical devices sold or rented through AyuMedCare are inspected for clinical safety and certified under CDSCO guidelines...' },
+    { id: 'p2', title: 'Privacy Policy & Patient Data Security', slug: '/pages/privacy', status: 'Published', lastUpdated: '2026-06-20', views: 310, content: 'AyuMedCare strictly adheres to Indian HIPAA data protection standards. Patient health prescriptions and billing records are stored securely.' },
     { id: 'p3', title: 'Home Setup & Delivery Service Level Agreement', slug: '/pages/delivery-sla', status: 'Published', lastUpdated: '2026-07-14', views: 580, content: 'Chennai metropolitan deliveries are executed within 4 to 8 hours. Emergency oxygen concentrator dispatches are prioritized 24/7.' },
     { id: 'p4', title: 'CDSCO Clinical Compliance Disclaimer', slug: '/pages/cdsco-disclaimer', status: 'Draft', lastUpdated: '2026-07-18', views: 45, content: 'Equipment rental requires verified physician prescriptions where mandated by Indian Drug Controller authorities.' }
   ]);
@@ -427,7 +427,7 @@ export default function ContentCMS() {
                       <span style={{ fontSize: '0.75rem', backgroundColor: '#ccfbf1', color: '#0f766e', padding: '2px 8px', borderRadius: '4px', fontWeight: '700' }}>
                         {blog.category}
                       </span>
-                      <span style={{ fontSize: '0.75rem', color: '#64748b' }}>By {blog.author || 'AeonCare Staff'} • {blog.date}</span>
+                      <span style={{ fontSize: '0.75rem', color: '#64748b' }}>By {blog.author || 'AyuMedCare Staff'} • {blog.date}</span>
                     </div>
                     <h4 style={{ fontSize: '1rem', fontWeight: '800', color: '#1e293b', margin: '0 0 0.35rem' }}>{blog.title}</h4>
                     <p style={{ fontSize: '0.85rem', color: '#64748b', margin: 0, lineHeight: '1.5' }}>{blog.summary}</p>

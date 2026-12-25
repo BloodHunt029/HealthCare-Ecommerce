@@ -4,12 +4,13 @@ import { Truck, HelpCircle, Phone, ArrowLeft, Search, ShoppingBag, Heart, Share2
 import ProductCard from './ProductCard';
 import RichText from './RichText';
 import { categoryLabel, discountPercent, imageUrl, productsInCollection } from '../../catalog';
+import { maxQuantity } from '../../cart';
 
 // Filler the CSV importer used to add to every product; says nothing about the item
 const FILLER_SPECS = ['high clinical grade durability', 'certified patient safety'];
 
 export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
-  const { storeProducts: products, addToCart, wishlist, toggleWishlist, storeSettings, showToast } = useContext(AppContext);
+  const { storeProducts: products, cart, addToCart, wishlist, toggleWishlist, storeSettings, showToast } = useContext(AppContext);
   const [product, setProduct] = useState(null);
   
   // States
@@ -84,7 +85,15 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
   // Calculate pricing based on options
   const activePrice = product.price;
 
+  const inCart = cart.filter(i => i.id === product.id).reduce((n, i) => n + i.qty, 0);
+  const canAdd = Math.max(0, maxQuantity(product) - inCart);
+
   const handleAddToCart = () => {
+    if (quantity > canAdd) {
+      showToast(canAdd === 0 ? `All ${maxQuantity(product)} in stock are already in your cart` : `Only ${canAdd} more in stock`, 'info');
+      setQuantity(Math.max(1, canAdd));
+      return;
+    }
     const cartItem = {
       id: product.id,
       title: product.title,
@@ -117,7 +126,7 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
   const discountPct = discountPercent(product);
   const category = categoryLabel(product.category);
   const phoneHref = `tel:${(storeSettings?.storePhone || '+919840123456').replace(/[^\d+]/g, '')}`;
-  const canBuy = product.stock !== 0 || product.allowBackorder;
+  const canBuy = maxQuantity(product) > 0;
 
   const specLines = String(product.specificationsText || '').split('\n')
     .map(l => l.replace(/^[•\-*\s]+/, '').trim())
@@ -325,10 +334,8 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
           {/* Delivery & Stock availability info */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', fontSize: '0.85rem' }}>
             <div>
-              Status: {product.stock > 0 ? (
-                <span style={{ color: 'hsl(var(--success))', fontWeight: '700' }}>In Stock ({product.stock} left)</span>
-              ) : product.allowBackorder ? (
-                <span style={{ color: 'hsl(var(--primary))', fontWeight: '700' }}>Available on Backorder</span>
+              Status: {canBuy ? (
+                <span style={{ color: 'hsl(var(--success))', fontWeight: '700' }}>In stock{product.stock <= 5 ? ` (only ${product.stock} left)` : ''}</span>
               ) : (
                 <span style={{ color: 'hsl(var(--destructive))', fontWeight: '700' }}>Out of Stock</span>
               )}
@@ -352,6 +359,7 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
               <span style={{ padding: '0.5rem 1rem', minWidth: '40px', textAlign: 'center', fontWeight: '700' }}>{quantity}</span>
               <button 
                 aria-label="Increase quantity"
+                disabled={quantity >= maxQuantity(product)}
                 onClick={() => setQuantity(q => q + 1)}
                 style={{ padding: '0.5rem 1rem', borderLeft: '1px solid hsl(var(--border))', fontWeight: '700' }}
                 className="btn-ghost"
@@ -366,7 +374,7 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
               disabled={!canBuy}
               onClick={handleAddToCart}
             >
-              <ShoppingBag size={18} /> {product.stock === 0 && product.allowBackorder ? 'Order on Backorder' : 'Add to Cart'}
+              <ShoppingBag size={18} /> {canBuy ? 'Add to Cart' : 'Out of Stock'}
             </button>
 
             {/* Wishlist Button */}

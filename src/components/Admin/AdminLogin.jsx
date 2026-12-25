@@ -50,7 +50,7 @@ export default function AdminLogin() {
   const [infoMsg, setInfoMsg] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const storeName = storeSettings?.storeName || 'AeonCare';
+  const storeName = storeSettings?.storeName || 'AyuMedCare';
 
   const run = async (fn) => {
     setErrorMsg('');

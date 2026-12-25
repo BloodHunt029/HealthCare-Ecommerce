@@ -99,7 +99,7 @@ export default function Catalog({ setSelectedProductId, initialSearchVal }) {
     return [...byKey.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   }, [products]);
 
-  // Category Description Maps matching AeonCare DTC theme
+  // Category Description Maps matching AyuMedCare DTC theme
   const categoryDescriptions = {
     'All': 'Discover our comprehensive catalog of premium medical and home-care products. Explore mobility solutions, diagnostics monitors, hospital cots and daily patient hygiene support.',
     'Hospital Bed': 'Discover manual and 5-function electric hospital beds, medical mattresses, guard rails, and ICU cot accessories for home recovery.',

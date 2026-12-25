@@ -294,7 +294,7 @@ export default function Navbar({ activeTab, setActiveTab, setSelectedProductId, 
                   const normTgt = (target || 'All').toLowerCase().replace(/[^a-z0-9]/g, '');
                   const normLabel = labelLower.replace(/[^a-z0-9]/g, '');
 
-                  if (normTgt === 'all' || normTgt === 'catalog' || tab.id === 'catalog' || normLabel.includes('allproducts') || normLabel.includes('shopcatalog')) {
+                  if (normTgt === 'all' || normTgt === 'catalog' || normLabel.includes('allproducts') || normLabel.includes('shopcatalog')) {
                     isActive = normCurr === 'all' || normCurr === 'catalog';
                   } else {
                     isActive = normCurr === normTgt || 

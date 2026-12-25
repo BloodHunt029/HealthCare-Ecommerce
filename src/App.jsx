@@ -366,7 +366,7 @@ function AppContent() {
                 gap: '2rem' 
               }}>
                 <div>
-                  <h4 style={{ color: 'white', marginBottom: '1rem', fontSize: '1.2rem' }}>{layout?.logoText || storeSettings?.storeName || 'AeonCare'}</h4>
+                  <h4 style={{ color: 'white', marginBottom: '1rem', fontSize: '1.2rem' }}>{layout?.logoText || storeSettings?.storeName || 'AyuMedCare'}</h4>
                   <p style={{ fontSize: '0.85rem', lineHeight: '1.6' }}>{layout?.footerText || storeSettings?.slogan || 'Trusted home patient care support, mobility aids, clinical diagnostic devices sales and supply hub in Chennai.'}</p>
                 </div>
                 <div>
@@ -383,14 +383,14 @@ function AppContent() {
                 <div>
                   <h4 style={{ color: 'white', marginBottom: '1rem', fontSize: '1rem' }}>{layout?.footerContactTitle || 'Contact Info'}</h4>
                   <p style={{ fontSize: '0.85rem', lineHeight: '1.6', whitespace: 'pre-line' }}>
-                    {layout?.footerContactAddress || (storeSettings?.addressLine1 ? `${storeSettings.storeName}\n${storeSettings.addressLine1}, ${storeSettings.addressLine2 ? storeSettings.addressLine2 + ', ' : ''}${storeSettings.city}, ${storeSettings.state} - ${storeSettings.pincode}` : 'Aeon Healthcare Pvt Ltd, Besant Nagar, Chennai, TN 600090')}<br/>
+                    {layout?.footerContactAddress || (storeSettings?.addressLine1 ? `${storeSettings.storeName}\n${storeSettings.addressLine1}, ${storeSettings.addressLine2 ? storeSettings.addressLine2 + ', ' : ''}${storeSettings.city}, ${storeSettings.state} - ${storeSettings.pincode}` : 'AyuMedCare, Besant Nagar, Chennai, TN 600090')}<br/>
                     Helpline: {layout?.footerContactPhone || storeSettings?.storePhone || '+91 98401 23456'}<br/>
                     Email: {layout?.footerContactEmail || storeSettings?.storeEmail || 'support@aeoncare.in'}
                   </p>
                 </div>
               </div>
               <div style={{ maxWidth: layout.sectionSizes?.footer?.isFullWidth ? '100%' : `${layout.sectionSizes?.footer?.width || 1280}px`, margin: '2rem auto 0', borderTop: '1px solid #1e293b', paddingTop: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', fontSize: '0.75rem' }}>
-                <span>{layout.footerCopyrightText || '© 2026 AeonCare. Partner of AeonCare.in. India CDSCO labeling compliant. All rights reserved.'}</span>
+                <span>{layout.footerCopyrightText || '© 2026 AyuMedCare. All rights reserved.'}</span>
                 <a 
                   href="/admin" 
                   onClick={(e) => { e.preventDefault(); setViewMode('admin'); }} 
@@ -1323,7 +1323,7 @@ function CollectionsManager() {
                     https://{storeSettings?.domain || 'health-care-ecommerce.vercel.app'}/collections/{collections[editingIndex].slug || collections[editingIndex].name.toLowerCase().replace(/ /g, '-').replace(/[^\w-]/g, '')}
                   </div>
                   <h5 style={{ color: '#1a0dab', fontSize: '15px', fontWeight: 'normal', margin: 0 }}>
-                    {collections[editingIndex].metaTitle || `${collections[editingIndex].name} Collection - Buy Online | AeonCare`}
+                    {collections[editingIndex].metaTitle || `${collections[editingIndex].name} Collection - Buy Online | AyuMedCare`}
                   </h5>
                   <p style={{ color: '#4d5156', margin: '4px 0 0', fontSize: '12px', lineHeight: '1.4' }}>
                     {collections[editingIndex].metaDescription || `Explore top-rated ${collections[editingIndex].name} medical supplies, clinical equipment, and patient care essentials with doorstep setup in Chennai.`}
@@ -1338,7 +1338,7 @@ function CollectionsManager() {
                   <input 
                     type="text" 
                     className="form-input" 
-                    placeholder={`${collections[editingIndex].name} Collection - Buy Online | AeonCare`}
+                    placeholder={`${collections[editingIndex].name} Collection - Buy Online | AyuMedCare`}
                     value={collections[editingIndex].metaTitle || ''} 
                     onChange={(e) => {
                       const updated = [...collections];
@@ -1560,7 +1560,7 @@ class ErrorBoundary extends React.Component {
           textAlign: 'center'
         }}>
           <div style={{ fontSize: '3rem', marginBottom: '1rem' }}>🩺</div>
-          <h1 style={{ fontSize: '1.75rem', fontWeight: '800', marginBottom: '0.5rem' }}>AeonCare Health Storefront</h1>
+          <h1 style={{ fontSize: '1.75rem', fontWeight: '800', marginBottom: '0.5rem' }}>AyuMedCare Health Storefront</h1>
           <p style={{ color: '#64748b', fontSize: '0.95rem', maxWidth: '500px', marginBottom: '1rem', lineHeight: '1.5' }}>
             We encountered a cached layout error. Clicking reset will restore standard store defaults and reload the page cleanly.
           </p>

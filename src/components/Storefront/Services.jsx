@@ -57,7 +57,7 @@ export default function Services() {
         <span className="badge badge-primary" style={{ marginBottom: '1rem' }}>Value Added Health Services</span>
         <h1 style={{ fontSize: '2.25rem', fontWeight: '800', marginBottom: '1rem' }}>Integrated Care Services at Your Doorstep</h1>
         <p style={{ color: 'hsl(var(--text-muted))', fontSize: '1.05rem', lineHeight: '1.6' }}>
-          AeonCare provides critical in-home services in Chennai to ensure patient environments are safe, equipment is fully operational, and families have professional staffing resources.
+          AyuMedCare provides critical in-home services in Chennai to ensure patient environments are safe, equipment is fully operational, and families have professional staffing resources.
         </p>
       </div>
 

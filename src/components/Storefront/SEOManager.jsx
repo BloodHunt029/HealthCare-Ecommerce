@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useContext } from 'react';
+import { maxQuantity } from '../../cart';
 import { AppContext } from '../../context/AppContext';
 import { productSlug, collectionSlug, LEGAL_PAGES } from '../../routing';
 
@@ -74,7 +75,7 @@ export default function SEOManager({ activeTab, selectedProductId, legalPage }) 
           'price': p.price,
           'priceValidUntil': '2027-12-31',
           'itemCondition': 'https://schema.org/NewCondition',
-          'availability': p.stock > 0 || p.allowBackorder ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+          'availability': maxQuantity(p) > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
           'seller': {
             '@type': 'Organization',
             'name': siteName

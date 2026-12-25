@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { productSlug, slugify, LEGAL_PAGES } from '../src/routing.js';
 import { deduplicateProducts, isPublished } from '../src/catalog.js';
+import { withProductBrand } from '../src/storeName.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const distDir = path.join(root, 'dist');
@@ -98,7 +99,7 @@ async function main() {
   // Same rules as the storefront: only published products, one entry each
   const products = deduplicateProducts(live.products.filter(isPublished));
   if (products.length) {
-    writeFileSync(path.join(distDir, 'catalog.json'), JSON.stringify(products.map(({ _updated, ...p }) => p)));
+    writeFileSync(path.join(distDir, 'catalog.json'), JSON.stringify(products.map(({ _updated, ...p }) => withProductBrand(p))));
     console.log(`catalogue: saved ${products.length} published products to dist/catalog.json`);
   }
 

@@ -90,7 +90,7 @@ export const brandKey = (brand) => String(brand || '').toLowerCase().replace(/[^
 /** Percent off MRP, or 0. */
 export const discountPercent = (p) => (Number(p.mrp) > Number(p.price) ? Math.round((1 - p.price / p.mrp) * 100) : 0);
 
-export const formatPrice = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
+export const formatPrice = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
 /** Ask Shopify's image server for a picture near the size shown, instead of the full original. */
 export const imageUrl = (url, width) => {

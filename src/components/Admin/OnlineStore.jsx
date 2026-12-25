@@ -39,10 +39,10 @@ export default function OnlineStore() {
   const [footerText, setFooterText] = useState(layout.footerText || 'Trusted home patient care support, mobility aids, clinical diagnostic devices sales and supply hub in Chennai.');
   const [footerSupportTitle, setFooterSupportTitle] = useState(layout.footerSupportTitle || 'Support Hub');
   const [footerContactTitle, setFooterContactTitle] = useState(layout.footerContactTitle || 'Contact Info');
-  const [footerContactAddress, setFooterContactAddress] = useState(layout.footerContactAddress || 'Aeon Healthcare Pvt Ltd, Besant Nagar, Chennai, TN 600090');
+  const [footerContactAddress, setFooterContactAddress] = useState(layout.footerContactAddress || 'AyuMedCare, Besant Nagar, Chennai, TN 600090');
   const [footerContactPhone, setFooterContactPhone] = useState(layout.footerContactPhone || '+91 98401 23456');
   const [footerContactEmail, setFooterContactEmail] = useState(layout.footerContactEmail || 'support@aeoncare.in');
-  const [footerCopyrightText, setFooterCopyrightText] = useState(layout.footerCopyrightText || '© 2026 AeonCare. Partner of AeonCare.in. India CDSCO labeling compliant. All rights reserved.');
+  const [footerCopyrightText, setFooterCopyrightText] = useState(layout.footerCopyrightText || '© 2026 AyuMedCare. All rights reserved.');
   const [navigationTabs, setNavigationTabs] = useState(layout.navigationTabs || [
     { id: 'home', label: 'Home' },
     { id: 'catalog', label: 'Shop Catalog' },
@@ -73,7 +73,7 @@ export default function OnlineStore() {
   const lastSyncedUpdatedAt = useRef(null);
 
   const resetFormFromLayout = () => {
-    setLogoText(layout.logoText || 'AeonCare');
+    setLogoText(layout.logoText || 'AyuMedCare');
     setAnnouncementBar(layout.announcementBar || '');
     setHeroTitle(layout.heroTitle || '');
     setHeroSubtitle(layout.heroSubtitle || '');
@@ -87,10 +87,10 @@ export default function OnlineStore() {
     setFooterText(layout.footerText || storeSettings?.slogan || 'Trusted home patient care support, mobility aids, clinical diagnostic devices sales and supply hub in Chennai.');
     setFooterSupportTitle(layout.footerSupportTitle || 'Support Hub');
     setFooterContactTitle(layout.footerContactTitle || 'Contact Info');
-    setFooterContactAddress(layout.footerContactAddress || (storeSettings?.addressLine1 ? `${storeSettings.storeName}, ${storeSettings.addressLine1}, ${storeSettings.addressLine2 ? storeSettings.addressLine2 + ', ' : ''}${storeSettings.city}, ${storeSettings.state} - ${storeSettings.pincode}` : 'Aeon Healthcare Pvt Ltd, Besant Nagar, Chennai, TN 600090'));
+    setFooterContactAddress(layout.footerContactAddress || (storeSettings?.addressLine1 ? `${storeSettings.storeName}, ${storeSettings.addressLine1}, ${storeSettings.addressLine2 ? storeSettings.addressLine2 + ', ' : ''}${storeSettings.city}, ${storeSettings.state} - ${storeSettings.pincode}` : 'AyuMedCare, Besant Nagar, Chennai, TN 600090'));
     setFooterContactPhone(layout.footerContactPhone || storeSettings?.storePhone || '+91 98401 23456');
     setFooterContactEmail(layout.footerContactEmail || storeSettings?.storeEmail || 'support@aeoncare.in');
-    setFooterCopyrightText(layout.footerCopyrightText || '© 2026 AeonCare. Partner of AeonCare.in. India CDSCO labeling compliant. All rights reserved.');
+    setFooterCopyrightText(layout.footerCopyrightText || '© 2026 AyuMedCare. All rights reserved.');
     setNavigationTabs(layout.navigationTabs || []);
     setSectionsOrderList(layout.sectionsOrder || ['hero', 'trust', 'collections', 'featured', 'video', 'blog']);
     setHiddenSections(layout.hiddenSections || []);
@@ -1344,7 +1344,7 @@ export default function OnlineStore() {
                             <input 
                               type="text" 
                               className="form-input" 
-                              placeholder={`${col.name} Collection - Buy Online | AeonCare`}
+                              placeholder={`${col.name} Collection - Buy Online | AyuMedCare`}
                               value={col.metaTitle || ''} 
                               onChange={(e) => {
                                 const updated = [...collectionsList];
@@ -1402,7 +1402,7 @@ export default function OnlineStore() {
                           { 
                             name: 'New Collection', 
                             image: 'https://images.unsplash.com/photo-1581594693702-fbdc51b2763b?w=200',
-                            metaTitle: 'New Collection - Buy Online | AeonCare',
+                            metaTitle: 'New Collection - Buy Online | AyuMedCare',
                             metaDescription: 'Explore top-rated medical equipment and home care products online.',
                             slug: `collection-${Date.now().toString().slice(-4)}`
                           }
@@ -1676,7 +1676,7 @@ export default function OnlineStore() {
                         className="form-input" 
                         value={footerContactAddress} 
                         onChange={(e) => setFooterContactAddress(e.target.value)}
-                        placeholder="e.g. Aeon Healthcare Pvt Ltd, Besant Nagar, Chennai, TN 600090"
+                        placeholder="e.g. AyuMedCare, Besant Nagar, Chennai, TN 600090"
                       />
                     </div>
 
@@ -1709,7 +1709,7 @@ export default function OnlineStore() {
                         style={{ minHeight: '65px', fontFamily: 'inherit' }} 
                         value={footerCopyrightText} 
                         onChange={(e) => setFooterCopyrightText(e.target.value)}
-                        placeholder="e.g. © 2026 AeonCare. Partner of AeonCare.in. India CDSCO labeling compliant. All rights reserved."
+                        placeholder="e.g. © 2026 AyuMedCare. All rights reserved."
                       ></textarea>
                     </div>
                   </div>
@@ -1910,7 +1910,7 @@ export default function OnlineStore() {
                       gap: '2rem' 
                     }}>
                       <div>
-                        <h4 style={{ color: 'white', marginBottom: '1rem', fontSize: '1.2rem' }}>{liveEditingLayout?.logoText || storeSettings?.storeName || 'AeonCare'}</h4>
+                        <h4 style={{ color: 'white', marginBottom: '1rem', fontSize: '1.2rem' }}>{liveEditingLayout?.logoText || storeSettings?.storeName || 'AyuMedCare'}</h4>
                         <p style={{ fontSize: '0.85rem', lineHeight: '1.6' }}>{liveEditingLayout?.footerText || storeSettings?.slogan || 'Trusted home patient care support, mobility aids, clinical diagnostic devices sales and supply hub in Chennai.'}</p>
                       </div>
                       <div>
@@ -1925,14 +1925,14 @@ export default function OnlineStore() {
                       <div>
                         <h4 style={{ color: 'white', marginBottom: '1rem', fontSize: '1rem' }}>{liveEditingLayout?.footerContactTitle || 'Contact Info'}</h4>
                         <p style={{ fontSize: '0.85rem', lineHeight: '1.6', whitespace: 'pre-line' }}>
-                          {liveEditingLayout?.footerContactAddress || (storeSettings?.addressLine1 ? `${storeSettings.storeName}\n${storeSettings.addressLine1}, ${storeSettings.addressLine2 ? storeSettings.addressLine2 + ', ' : ''}${storeSettings.city}, ${storeSettings.state} - ${storeSettings.pincode}` : 'Aeon Healthcare Pvt Ltd, Besant Nagar, Chennai, TN 600090')}<br/>
+                          {liveEditingLayout?.footerContactAddress || (storeSettings?.addressLine1 ? `${storeSettings.storeName}\n${storeSettings.addressLine1}, ${storeSettings.addressLine2 ? storeSettings.addressLine2 + ', ' : ''}${storeSettings.city}, ${storeSettings.state} - ${storeSettings.pincode}` : 'AyuMedCare, Besant Nagar, Chennai, TN 600090')}<br/>
                           Helpline: {liveEditingLayout?.footerContactPhone || storeSettings?.storePhone || '+91 98401 23456'}<br/>
                           Email: {liveEditingLayout?.footerContactEmail || storeSettings?.storeEmail || 'support@aeoncare.in'}
                         </p>
                       </div>
                     </div>
                     <div style={{ maxWidth: liveEditingLayout.sectionSizes?.footer?.isFullWidth ? '100%' : `${liveEditingLayout.sectionSizes?.footer?.width || 1280}px`, margin: '2rem auto 0', borderTop: '1px solid #1e293b', paddingTop: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', fontSize: '0.75rem' }}>
-                      <span>{liveEditingLayout?.footerCopyrightText || '© 2026 AeonCare. Partner of AeonCare.in. India CDSCO labeling compliant. All rights reserved.'}</span>
+                      <span>{liveEditingLayout?.footerCopyrightText || '© 2026 AyuMedCare. All rights reserved.'}</span>
                     </div>
                   </footer>
                 )}

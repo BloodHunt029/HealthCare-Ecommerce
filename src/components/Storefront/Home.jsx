@@ -589,7 +589,7 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
           <section key="logo_list" style={{ backgroundColor: 'hsl(var(--secondary) / 0.15)', padding: '2.5rem 1.5rem', borderTop: '1px solid hsl(var(--border))', borderBottom: '1px solid hsl(var(--border))' }}>
             <div style={{ maxWidth: '1280px', margin: '0 auto', textAlign: 'center' }}>
               <span style={{ fontSize: '0.75rem', fontWeight: '700', color: 'hsl(var(--text-muted))', textTransform: 'uppercase', letterSpacing: '0.1em', display: 'block', marginBottom: '1.5rem' }}>
-                AeonCare Clinical Distribution Partners & Certified Brands
+                Brands we stock
               </span>
               <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '3rem', flexWrap: 'wrap', opacity: 0.7 }}>
                 {defaultLogos.map((url, i) => (

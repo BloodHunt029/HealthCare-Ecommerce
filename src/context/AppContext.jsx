@@ -2,6 +2,7 @@ import React, { createContext, useState, useEffect, useMemo, useRef } from 'reac
 import { buildOrderMessage, whatsappLink, whatsappNumber } from '../whatsappMessages';
 import { db, auth, doc, setDoc, getDoc, onSnapshot, collection, deleteDoc, onIdTokenChanged, signOut, query, where } from '../config/firebase';
 import { PUBLISHED_STATUS, isPublished, deduplicateProducts, allCopyIds } from '../catalog';
+import { withStoreName, withProductBrand } from '../storeName';
 import { CheckCircle2, AlertTriangle, X, Info, HelpCircle } from 'lucide-react';
 
 export const AppContext = createContext();
@@ -143,7 +144,7 @@ const initialAnalytics = {
 };
 
 const initialStoreSettings = {
-  storeName: 'AeonCare Healthcare Supply',
+  storeName: 'AyuMedCare',
   domain: 'health-care-ecommerce.vercel.app',
   storeEmail: 'billing@aeoncare.in',
   storePhone: '+91 98401 23456',
@@ -156,8 +157,8 @@ const initialStoreSettings = {
   pincode: '600089',
   country: 'India',
   taxRate: 12,
-  gstNumber: '33AAAAA0000A1Z5',
-  panNumber: 'AAAAA0000A',
+  gstNumber: '',
+  panNumber: '',
   taxMode: 'inclusive',
   currencySymbol: '₹',
   currencyCode: 'INR',
@@ -168,7 +169,7 @@ const initialStoreSettings = {
   razorpayKeyId: 'rzp_test_98401234567890',
   razorpayKeySecret: '',
   razorpayMode: 'test',
-  razorpayMerchantName: 'AeonCare Healthcare Supply',
+  razorpayMerchantName: 'AyuMedCare',
 
   enablePayPal: true,
   paypalClientId: 'client_id_paypal_aeoncare_98401',
@@ -178,7 +179,7 @@ const initialStoreSettings = {
 
   enableCod: true,
   enableUpiDirect: true,
-  upiId: 'aeoncare@okicici',
+  upiId: '',
 
   // Automated WhatsApp & SMS Settings
   enableWhatsappAlerts: true,
@@ -190,7 +191,7 @@ const initialStoreSettings = {
 const initialLayout = {
   productsPerPage: 20,
   themeColors: 'teal',
-  logoText: 'AeonCare',
+  logoText: 'AyuMedCare',
   announcementBar: '🚚 Free Express Delivery in Chennai on Orders above ₹2,000!',
   hiddenSections: [],
   navigationTabs: [
@@ -280,7 +281,7 @@ try {
   console.warn('Storage cleanup skipped:', e);
 }
 
-const CATALOG_CACHE_KEY = 'aeon_catalog_v2';
+const CATALOG_CACHE_KEY = 'aeon_catalog_v3';
 
 // The old version cached a merged list that kept deleted products alive
 try { localStorage.removeItem('aeon_products'); } catch { /* storage unavailable */ }
@@ -327,8 +328,8 @@ export const AppProvider = ({ children }) => {
   const isStaffRef = useRef(false);
   isStaffRef.current = isStaff;
 
-  const [storeSettings, setStoreSettings] = useState(() => stripSecrets(getStorage('aeon_settings', initialStoreSettings)));
-  const [layout, setLayout] = useState(() => getStorage('aeon_layout', initialLayout));
+  const [storeSettings, setStoreSettings] = useState(() => withStoreName(stripSecrets(getStorage('aeon_settings', initialStoreSettings))));
+  const [layout, setLayout] = useState(() => withStoreName(getStorage('aeon_layout', initialLayout)));
 
   const [cart, setCart] = useState(() => getStorage('aeon_cart', []));
   const [activeUtm, setActiveUtm] = useState('');
@@ -475,9 +476,9 @@ export const AppProvider = ({ children }) => {
     syncDoc('aeon_blogs', setBlogs, initialBlogs);
     // Public settings: keep any secrets already loaded from the private document
     syncDoc('aeon_settings', (cloudSettings) => {
-      setStoreSettings(prev => ({ ...stripSecrets(cloudSettings), ...pickSecrets(prev) }));
+      setStoreSettings(prev => ({ ...withStoreName(stripSecrets(cloudSettings)), ...pickSecrets(prev) }));
     }, initialStoreSettings);
-    syncDoc('aeon_layout', setLayout, initialLayout);
+    syncDoc('aeon_layout', (cloudLayout) => setLayout(withStoreName(cloudLayout)), initialLayout);
 
     isInitialSyncDone.current = true;
 
@@ -526,7 +527,7 @@ export const AppProvider = ({ children }) => {
       }
       const stored = snap.docs.map(d => ({ ...d.data(), id: d.id }));
       storedProductsRef.current = stored;
-      const list = deduplicateProducts(stored);
+      const list = deduplicateProducts(stored).map(withProductBrand);
       setProducts(list);
       setProductsLoaded(true);
       setCatalogSettled(true);
@@ -782,7 +783,7 @@ export const AppProvider = ({ children }) => {
           logoText: updated.storeName || lPrev.logoText,
           heroTitle: updated.slogan ? updated.slogan : lPrev.heroTitle,
           footerText: updated.slogan ? `${updated.slogan} Premier home healthcare, clinical devices & medical equipment supply in ${updated.city || 'Chennai'}.` : lPrev.footerText,
-          footerContactAddress: `${updated.storeName || 'AeonCare'}, ${updated.addressLine1 || ''}${updated.addressLine2 ? ', ' + updated.addressLine2 : ''}, ${updated.city || ''}, ${updated.state || ''} ${updated.pincode || ''}`.trim(),
+          footerContactAddress: `${updated.storeName || 'AyuMedCare'}, ${updated.addressLine1 || ''}${updated.addressLine2 ? ', ' + updated.addressLine2 : ''}, ${updated.city || ''}, ${updated.state || ''} ${updated.pincode || ''}`.trim(),
           footerContactPhone: updated.storePhone || lPrev.footerContactPhone,
           footerContactEmail: updated.storeEmail || lPrev.footerContactEmail
         };
