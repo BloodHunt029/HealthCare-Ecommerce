@@ -486,7 +486,7 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
                 Unsure if a manual or electric hospital bed is right? Speak to our home care advisor. We will assess physical requirements and suggest correct options.
               </p>
               <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem', flexWrap: 'wrap' }}>
-                <a href={`tel:${(storeSettings?.storePhone || '+919840123456').replace(/[^\d+]/g, '')}`} className="btn btn-accent" style={{ padding: '0.8rem 2rem' }}>
+                <a href={`tel:${(storeSettings?.storePhone || '+919342563200').replace(/[^\d+]/g, '')}`} className="btn btn-accent" style={{ padding: '0.8rem 2rem' }}>
                   Call Support Advisor
                 </a>
                 <button className="btn btn-outline" onClick={() => setActiveTab('services')} style={{ border: '1px solid white', color: 'white', padding: '0.8rem 2rem' }}>

@@ -345,7 +345,7 @@ function AppContent() {
             aria-label="Chat on WhatsApp"
             target="_blank"
             rel="noopener noreferrer"
-            href={`https://wa.me/${(storeSettings?.whatsappPhone || '919840123456').replace(/\D/g, '')}?text=${encodeURIComponent('Hello, I have an equipment inquiry.')}`}
+            href={`https://wa.me/${(storeSettings?.whatsappPhone || '919342563200').replace(/\D/g, '')}?text=${encodeURIComponent('Hello, I have an equipment inquiry.')}`}
           >
             <MessageSquare size={28} fill="white" stroke="none" />
           </a>
@@ -384,7 +384,7 @@ function AppContent() {
                   <h4 style={{ color: 'white', marginBottom: '1rem', fontSize: '1rem' }}>{layout?.footerContactTitle || 'Contact Info'}</h4>
                   <p style={{ fontSize: '0.85rem', lineHeight: '1.6', whitespace: 'pre-line' }}>
                     {layout?.footerContactAddress || (storeSettings?.addressLine1 ? `${storeSettings.storeName}\n${storeSettings.addressLine1}, ${storeSettings.addressLine2 ? storeSettings.addressLine2 + ', ' : ''}${storeSettings.city}, ${storeSettings.state} - ${storeSettings.pincode}` : 'AyuMedCare, Besant Nagar, Chennai, TN 600090')}<br/>
-                    Helpline: {layout?.footerContactPhone || storeSettings?.storePhone || '+91 98401 23456'}<br/>
+                    Helpline: {layout?.footerContactPhone || storeSettings?.storePhone || '+91 93425 63200'}<br/>
                     Email: {layout?.footerContactEmail || storeSettings?.storeEmail || 'support@aeoncare.in'}
                   </p>
                 </div>

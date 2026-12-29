@@ -40,7 +40,7 @@ export default function OnlineStore() {
   const [footerSupportTitle, setFooterSupportTitle] = useState(layout.footerSupportTitle || 'Support Hub');
   const [footerContactTitle, setFooterContactTitle] = useState(layout.footerContactTitle || 'Contact Info');
   const [footerContactAddress, setFooterContactAddress] = useState(layout.footerContactAddress || 'AyuMedCare, Besant Nagar, Chennai, TN 600090');
-  const [footerContactPhone, setFooterContactPhone] = useState(layout.footerContactPhone || '+91 98401 23456');
+  const [footerContactPhone, setFooterContactPhone] = useState(layout.footerContactPhone || '+91 93425 63200');
   const [footerContactEmail, setFooterContactEmail] = useState(layout.footerContactEmail || 'support@aeoncare.in');
   const [footerCopyrightText, setFooterCopyrightText] = useState(layout.footerCopyrightText || '© 2026 AyuMedCare. All rights reserved.');
   const [navigationTabs, setNavigationTabs] = useState(layout.navigationTabs || [
@@ -88,7 +88,7 @@ export default function OnlineStore() {
     setFooterSupportTitle(layout.footerSupportTitle || 'Support Hub');
     setFooterContactTitle(layout.footerContactTitle || 'Contact Info');
     setFooterContactAddress(layout.footerContactAddress || (storeSettings?.addressLine1 ? `${storeSettings.storeName}, ${storeSettings.addressLine1}, ${storeSettings.addressLine2 ? storeSettings.addressLine2 + ', ' : ''}${storeSettings.city}, ${storeSettings.state} - ${storeSettings.pincode}` : 'AyuMedCare, Besant Nagar, Chennai, TN 600090'));
-    setFooterContactPhone(layout.footerContactPhone || storeSettings?.storePhone || '+91 98401 23456');
+    setFooterContactPhone(layout.footerContactPhone || storeSettings?.storePhone || '+91 93425 63200');
     setFooterContactEmail(layout.footerContactEmail || storeSettings?.storeEmail || 'support@aeoncare.in');
     setFooterCopyrightText(layout.footerCopyrightText || '© 2026 AyuMedCare. All rights reserved.');
     setNavigationTabs(layout.navigationTabs || []);
@@ -1687,7 +1687,7 @@ export default function OnlineStore() {
                         className="form-input" 
                         value={footerContactPhone} 
                         onChange={(e) => setFooterContactPhone(e.target.value)}
-                        placeholder="e.g. +91 98401 23456"
+                        placeholder="e.g. +91 93425 63200"
                       />
                     </div>
 
@@ -1926,7 +1926,7 @@ export default function OnlineStore() {
                         <h4 style={{ color: 'white', marginBottom: '1rem', fontSize: '1rem' }}>{liveEditingLayout?.footerContactTitle || 'Contact Info'}</h4>
                         <p style={{ fontSize: '0.85rem', lineHeight: '1.6', whitespace: 'pre-line' }}>
                           {liveEditingLayout?.footerContactAddress || (storeSettings?.addressLine1 ? `${storeSettings.storeName}\n${storeSettings.addressLine1}, ${storeSettings.addressLine2 ? storeSettings.addressLine2 + ', ' : ''}${storeSettings.city}, ${storeSettings.state} - ${storeSettings.pincode}` : 'AyuMedCare, Besant Nagar, Chennai, TN 600090')}<br/>
-                          Helpline: {liveEditingLayout?.footerContactPhone || storeSettings?.storePhone || '+91 98401 23456'}<br/>
+                          Helpline: {liveEditingLayout?.footerContactPhone || storeSettings?.storePhone || '+91 93425 63200'}<br/>
                           Email: {liveEditingLayout?.footerContactEmail || storeSettings?.storeEmail || 'support@aeoncare.in'}
                         </p>
                       </div>

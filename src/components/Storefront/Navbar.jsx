@@ -184,7 +184,7 @@ export default function Navbar({ activeTab, setActiveTab, setSelectedProductId, 
 
           {/* Support Widget & Action Indicators */}
           <div className="navbar-actions" style={{ display: 'flex', alignItems: 'center', gap: '1.25rem' }}>
-            <a href={`tel:${storeSettings?.storePhone || '+919840123456'}`} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.875rem', fontWeight: '600', color: 'hsl(var(--text-main))' }} className="navbar-call-btn btn-ghost btn" title="Call Us Support">
+            <a href={`tel:${storeSettings?.storePhone || '+919342563200'}`} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.875rem', fontWeight: '600', color: 'hsl(var(--text-main))' }} className="navbar-call-btn btn-ghost btn" title="Call Us Support">
               <Phone size={18} style={{ color: 'hsl(var(--primary))' }} />
               <span className="hide-mobile">{storeSettings?.storePhone ? `Call ${storeSettings.storePhone}` : 'Call Support'}</span>
             </a>

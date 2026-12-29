@@ -17,8 +17,8 @@ export default function StoreSettings() {
   const [storeName, setStoreName] = useState(storeSettings?.storeName || 'AyuMedCare');
   const [slogan, setSlogan] = useState(storeSettings?.slogan || 'Caring for your family, right at home.');
   const [storeEmail, setStoreEmail] = useState(storeSettings?.storeEmail || 'support@aeoncare.in');
-  const [storePhone, setStorePhone] = useState(storeSettings?.storePhone || '+91 98401 23456');
-  const [whatsappPhone, setWhatsappPhone] = useState(storeSettings?.whatsappPhone || '+919840123456');
+  const [storePhone, setStorePhone] = useState(storeSettings?.storePhone || '+91 93425 63200');
+  const [whatsappPhone, setWhatsappPhone] = useState(storeSettings?.whatsappPhone || '+919342563200');
 
   const [domain, setDomain] = useState(storeSettings?.domain || 'health-care-ecommerce.vercel.app');
 
@@ -74,8 +74,8 @@ export default function StoreSettings() {
       setStoreName(storeSettings.storeName || 'AyuMedCare');
       setSlogan(storeSettings.slogan || 'Caring for your family, right at home.');
       setStoreEmail(storeSettings.storeEmail || 'support@aeoncare.in');
-      setStorePhone(storeSettings.storePhone || '+91 98401 23456');
-      setWhatsappPhone(storeSettings.whatsappPhone || '+919840123456');
+      setStorePhone(storeSettings.storePhone || '+91 93425 63200');
+      setWhatsappPhone(storeSettings.whatsappPhone || '+919342563200');
       setDomain(storeSettings.domain || 'health-care-ecommerce.vercel.app');
       setAddressLine1(storeSettings.addressLine1 || '114 First Floor, Mount Poonamallee High Rd');
       setAddressLine2(storeSettings.addressLine2 || 'Porur');
@@ -463,7 +463,7 @@ export default function StoreSettings() {
                     className="form-input" 
                     value={whatsappPhone} 
                     onChange={(e) => setWhatsappPhone(e.target.value)} 
-                    placeholder="+919840123456"
+                    placeholder="+919342563200"
                   />
                   <span style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '4px', display: 'block' }}>
                     Formatted with country code without spaces (used for 1-click WhatsApp alerts).
@@ -529,7 +529,7 @@ export default function StoreSettings() {
                     className="form-input" 
                     value={storePhone} 
                     onChange={(e) => setStorePhone(e.target.value)} 
-                    placeholder="+91 98401 23456"
+                    placeholder="+91 93425 63200"
                   />
                 </div>
               </div>

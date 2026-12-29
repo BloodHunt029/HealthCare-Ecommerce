@@ -239,7 +239,7 @@ export default function SEOManager({ activeTab, selectedProductId, legalPage }) 
       '@type': 'MedicalBusiness',
       'name': siteName,
       'image': 'https://images.unsplash.com/photo-1581594693702-fbdc51b2763b?w=600',
-      'telephone': storeSettings?.storePhone || '+91 98401 23456',
+      'telephone': storeSettings?.storePhone || '+91 93425 63200',
       'email': storeSettings?.storeEmail || 'support@aeoncare.in',
       'address': {
         '@type': 'PostalAddress',

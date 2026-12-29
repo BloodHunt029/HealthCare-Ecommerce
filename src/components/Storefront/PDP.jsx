@@ -131,7 +131,7 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
 
   const discountPct = discountPercent(product);
   const category = categoryLabel(product.category);
-  const phoneHref = `tel:${(storeSettings?.storePhone || '+919840123456').replace(/[^\d+]/g, '')}`;
+  const phoneHref = `tel:${(storeSettings?.storePhone || '+919342563200').replace(/[^\d+]/g, '')}`;
   const canBuy = maxQuantity(product) > 0;
   const onBackorder = canBackorder(product) && product.stock <= 0;
 
