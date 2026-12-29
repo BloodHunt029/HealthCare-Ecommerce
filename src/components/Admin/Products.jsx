@@ -1,4 +1,5 @@
 import React, { useContext, useState } from 'react';
+import { DEPARTMENTS } from '../../departments';
 import { AppContext } from '../../context/AppContext';
 import { canBackorder } from '../../cart';
 import { 
@@ -18,6 +19,7 @@ export default function Products() {
 
   // Compile exact active collections from layout collectionsList
   const availableCollections = Array.from(new Set([
+    ...DEPARTMENTS.map(d => d.name),
     ...(layout?.collectionsList || []).map(c => c.name).filter(Boolean)
   ]));
 
@@ -480,7 +482,7 @@ export default function Products() {
 
           const rawHandle = handleIdx !== -1 ? r[handleIdx] : rawTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-');
           const rawPrice = priceIdx !== -1 ? parseFloat(r[priceIdx]) || 0 : 0;
-          const rawMrp = mrpIdx !== -1 ? parseFloat(r[mrpIdx]) || Math.round(rawPrice * 1.2) : Math.round(rawPrice * 1.2);
+          const rawMrp = mrpIdx !== -1 ? parseFloat(r[mrpIdx]) || 0 : 0; // never guess an MRP: shoppers see it as a discount
           const rawCost = costIdx !== -1 ? parseFloat(r[costIdx]) || 0 : 0;
           const parsedQty = qtyIdx !== -1 ? parseInt(r[qtyIdx], 10) : NaN;
           const rawQty = Number.isNaN(parsedQty) ? 0 : parsedQty; // unknown stock is not sold
@@ -507,8 +509,6 @@ export default function Products() {
             status: rawStatus,
             images: [rawImage],
             image: rawImage,
-            rating: 4.8,
-            reviewsCount: 12,
             inventoryPolicy: policyIdx !== -1 && String(r[policyIdx]).toLowerCase().trim() === 'continue' ? 'continue' : 'deny',
             specificationsText: '• High clinical grade durability\n• Certified patient safety'
           });

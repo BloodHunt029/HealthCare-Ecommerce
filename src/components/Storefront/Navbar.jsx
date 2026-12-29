@@ -1,6 +1,7 @@
 import React, { useState, useContext, useRef, useEffect } from 'react';
 import { AppContext } from '../../context/AppContext';
-import { imageUrl } from '../../catalog';
+import { availableFirst, imageUrl, searchProducts } from '../../catalog';
+import { collectionLabel } from '../../departments';
 import { Search, ShoppingCart, User, Phone, MessageSquare, ShieldCheck, Heart, LogOut } from 'lucide-react';
 
 export default function Navbar({ activeTab, setActiveTab, setSelectedProductId, setViewMode, toggleCartOpen, layoutOverride }) {
@@ -34,7 +35,6 @@ export default function Navbar({ activeTab, setActiveTab, setSelectedProductId, 
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Simple Typo Tolerance & Synonym search
   const handleSearchChange = (e) => {
     const query = e.target.value;
     setSearchQuery(query);
@@ -45,47 +45,7 @@ export default function Navbar({ activeTab, setActiveTab, setSelectedProductId, 
       return;
     }
 
-    const normalized = query.toLowerCase().trim();
-
-    // Synonym map: e.g. "cot" -> "hospital bed", "diaper" -> "incontinence", "bp" -> "blood pressure"
-    const synonyms = {
-      'cot': 'hospital bed',
-      'diaper': 'adult diaper',
-      'bp': 'blood pressure',
-      'sugar': 'glucometer',
-      'cushion': 'air mattress',
-      'chairs': 'wheelchair',
-      'walker': 'mobility',
-      'temp': 'thermometer',
-      'fever': 'thermometer'
-    };
-
-    let searchTarget = normalized;
-    Object.keys(synonyms).forEach(syn => {
-      if (normalized.includes(syn)) {
-        searchTarget = synonyms[syn];
-      }
-    });
-
-    // Match products (typo tolerance modeled as character overlap / substring check)
-    const matches = products.filter(p => {
-      if (!p) return false;
-      const pTitle = (p.title || '').toLowerCase();
-      const pDesc = (p.description || '').toLowerCase();
-      const pBrand = (p.brand || '').toLowerCase();
-      const pCat = (p.category || '').toLowerCase();
-      const pTags = Array.isArray(p.tags) ? p.tags : (typeof p.tags === 'string' ? p.tags.split(',') : []);
-
-      const titleMatch = pTitle.includes(searchTarget);
-      const descMatch = pDesc.includes(searchTarget);
-      const tagMatch = pTags.some(t => String(t || '').toLowerCase().includes(searchTarget));
-      const brandMatch = pBrand.includes(searchTarget);
-      const categoryMatch = pCat.includes(searchTarget);
-
-      return titleMatch || descMatch || tagMatch || brandMatch || categoryMatch;
-    });
-
-    setSuggestions(matches.slice(0, 5));
+    setSuggestions(availableFirst(searchProducts(products, query)).slice(0, 5));
     setShowSuggestions(true);
   };
 
@@ -290,8 +250,8 @@ export default function Navbar({ activeTab, setActiveTab, setSelectedProductId, 
                 if (isStorePage) {
                   isActive = activeTab === target || (activeTab === 'blog' && (target === 'faq' || target === 'blog')) || (activeTab === 'faq' && (target === 'faq' || target === 'blog'));
                 } else if (activeTab === 'catalog') {
-                  const normCurr = (currentCategory || 'All').toLowerCase().replace(/[^a-z0-9]/g, '');
-                  const normTgt = (target || 'All').toLowerCase().replace(/[^a-z0-9]/g, '');
+                  const normCurr = collectionLabel(currentCategory || 'All').toLowerCase().replace(/[^a-z0-9]/g, '');
+                  const normTgt = collectionLabel(target || 'All').toLowerCase().replace(/[^a-z0-9]/g, '');
                   const normLabel = labelLower.replace(/[^a-z0-9]/g, '');
 
                   if (normTgt === 'all' || normTgt === 'catalog' || normLabel.includes('allproducts') || normLabel.includes('shopcatalog')) {

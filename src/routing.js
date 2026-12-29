@@ -1,3 +1,5 @@
+import { DEPARTMENTS } from './departments.js';
+
 // URL scheme for the storefront. Plain JS (no React) so the sitemap script can use it too.
 //
 //   /                        home
@@ -88,6 +90,8 @@ export function findCategoryBySlug(slug, products, layout) {
   if (!slug) return null;
   const s = String(slug).toLowerCase();
   const names = new Set();
+  const department = DEPARTMENTS.find(d => slugify(d.name) === s);
+  if (department) return department.name;
   (layout?.collectionsList || []).forEach(c => {
     if (c?.slug && String(c.slug).toLowerCase() === s) names.add(c.name);
   });

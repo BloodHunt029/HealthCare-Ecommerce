@@ -44,14 +44,16 @@ test('clean-up plan follows the export and never touches correct products', () =
   ]);
 });
 
-test('collections: assigned products only, else keyword match', () => {
+test('collections: departments show every matching product, others what staff assigned', () => {
   const chair = { id: 'a', title: 'Folding Wheelchair', category: 'Health > Wheelchairs' };
   const bed = { id: 'b', title: 'Fowler Cot', category: 'Uncategorized' };
   const ids = (list, name) => productsInCollection(list, name).map(p => p.id);
   assert.deepEqual(ids([chair, bed], 'All'), ['a', 'b']);
   assert.deepEqual(ids([chair, bed], 'Hospital Bed'), ['b']);
   assert.deepEqual(ids([chair, bed], 'Wheelchairs'), ['a']);
-  assert.deepEqual(ids([chair, { ...bed, collections: ['Wheelchair'] }], 'Wheelchair'), ['b']);
+  // Adding one product to an old short collection must not hide the rest of the department
+  assert.deepEqual(ids([{ ...chair, collections: ['Wheelchair'] }, { ...chair, id: 'c' }, bed], 'Wheelchair'), ['a', 'c']);
+  assert.deepEqual(ids([chair, { ...bed, collections: ['Festival Offers'] }], 'Festival Offers'), ['b']);
 });
 
 test('display helpers', () => {

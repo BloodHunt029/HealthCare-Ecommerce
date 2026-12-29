@@ -209,10 +209,10 @@ const initialLayout = {
   heroCTA: 'Browse Catalog',
   showBlogPreview: true,
   collectionsList: [
-    { name: 'Hospital Bed', slug: 'hospital-bed', image: 'https://images.unsplash.com/photo-1581594693702-fbdc51b2763b?w=200' },
-    { name: 'Mobility Aid', slug: 'mobility-aid', image: 'https://images.unsplash.com/photo-1540827299061-002d235882b5?w=200' },
-    { name: 'Respiratory Care', slug: 'respiratory-care', image: 'https://images.unsplash.com/photo-1631549916768-4119b2e5f926?w=200' },
-    { name: 'Diagnostics', slug: 'diagnostics', image: 'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?w=200' }
+    { name: 'Hospital Beds & Mattresses', slug: 'hospital-beds-and-mattresses', image: '' },
+    { name: 'Wheelchairs', slug: 'wheelchairs', image: '' },
+    { name: 'Walkers & Walking Sticks', slug: 'walkers-and-walking-sticks', image: '' },
+    { name: 'Health Monitors', slug: 'health-monitors', image: '' }
   ]
 };
 

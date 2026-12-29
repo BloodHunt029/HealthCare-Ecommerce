@@ -1,9 +1,11 @@
 import React, { useContext, useState, useEffect } from 'react';
 import { AppContext } from '../../context/AppContext';
-import { Truck, HelpCircle, Phone, ArrowLeft, Search, ShoppingBag, Heart, Share2, Copy, Check, MapPin } from 'lucide-react';
+import { Truck, HelpCircle, Phone, ArrowLeft, Search, ShoppingBag, Heart, Share2, Copy, Check, MapPin, MessageSquare } from 'lucide-react';
 import ProductCard from './ProductCard';
 import RichText from './RichText';
-import { categoryLabel, discountPercent, imageUrl, productsInCollection } from '../../catalog';
+import { availableFirst, categoryLabel, discountPercent, imageUrl } from '../../catalog';
+import { departmentsOf } from '../../departments';
+import { productQuestion, whatsappHref } from '../../contact';
 import { canBackorder, maxQuantity } from '../../cart';
 
 // Filler the CSV importer used to add to every product; says nothing about the item
@@ -130,7 +132,8 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
   };
 
   const discountPct = discountPercent(product);
-  const category = categoryLabel(product.category);
+  const department = departmentsOf(product)[0];
+  const category = department || categoryLabel(product.category);
   const phoneHref = `tel:${(storeSettings?.storePhone || '+919342563200').replace(/[^\d+]/g, '')}`;
   const canBuy = maxQuantity(product) > 0;
   const onBackorder = canBackorder(product) && product.stock <= 0;
@@ -147,14 +150,15 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
   ].filter(Boolean);
   const shownTab = tabs.some(t => t.id === activeTabTab) ? activeTabTab : tabs[0]?.id;
 
-  // Similar items: same category first, then products sharing the last words of the title
-  const others = products.filter(p => p.id !== product.id);
-  const related = [...new Set([
-    ...(category ? others.filter(p => p.category === product.category) : []),
-    ...(product.collections?.[0] ? productsInCollection(others, product.collections[0]) : []),
-    ...others.filter(p => /wheelchair|bed|walker|diaper|oxygen|mattress|commode|brace|monitor/i.exec(product.title)?.[0]
-      && p.title.toLowerCase().includes(/wheelchair|bed|walker|diaper|oxygen|mattress|commode|brace|monitor/i.exec(product.title)[0].toLowerCase()))
-  ])].slice(0, 4);
+  // Similar items: same department, most words of the title in common first
+  const titleWords = (p) => new Set(p.title.toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 3));
+  const words = titleWords(product);
+  const inCommon = (p) => [...titleWords(p)].filter(w => words.has(w)).length;
+  const related = availableFirst(products
+    .filter(p => p.id !== product.id && department && departmentsOf(p)[0] === department)
+    .map(p => [p, inCommon(p)])
+    .sort((a, b) => b[1] - a[1])
+    .map(([p]) => p)).slice(0, 4);
 
   // Product Gallery Thumbnails
   const galleryImages = Array.isArray(product.images) && product.images.length > 0
@@ -397,6 +401,10 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
               <Heart size={20} fill={wishlist.includes(product.id) ? '#ef4444' : 'none'} />
             </button>
           </div>
+
+          <a className="btn pdp-whatsapp" target="_blank" rel="noopener noreferrer" href={whatsappHref(storeSettings, productQuestion(product))}>
+            <MessageSquare size={18} aria-hidden="true" /> Ask about this product on WhatsApp
+          </a>
 
           {/* Social Share Bar */}
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.75rem', marginBottom: '1.5rem', borderTop: '1px solid hsl(var(--border))', paddingTop: '1rem' }}>

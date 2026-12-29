@@ -2,9 +2,8 @@ import React, { useState, useContext } from 'react';
 import { AppContext } from '../../context/AppContext';
 import { PhoneCall, X, CheckCircle2, Clock, ShieldCheck } from 'lucide-react';
 
-export default function RequestCallbackWidget() {
+export default function RequestCallbackWidget({ isOpen, setIsOpen }) {
   const { submitLead } = useContext(AppContext);
-  const [isOpen, setIsOpen] = useState(false);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [pincode, setPincode] = useState('');
@@ -45,33 +44,6 @@ export default function RequestCallbackWidget() {
 
   return (
     <>
-      {/* Floating Trigger Button */}
-      <button
-        type="button"
-        onClick={() => setIsOpen(true)}
-        style={{
-          backgroundColor: 'hsl(var(--primary))',
-          color: '#ffffff',
-          border: 'none',
-          borderRadius: '50px',
-          boxShadow: '0 10px 25px rgba(13, 148, 136, 0.4)',
-          cursor: 'pointer',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.6rem',
-          fontWeight: '700',
-          fontSize: '0.875rem',
-          zIndex: 999,
-          transition: 'all 0.2s ease-in-out'
-        }}
-        className="callback-btn"
-        aria-label="Request a callback"
-        title="Request a Call Back"
-      >
-        <PhoneCall size={18} />
-        <span>Request Callback</span>
-      </button>
-
       {/* Callback Modal */}
       {isOpen && (
         <div style={{
@@ -88,6 +60,8 @@ export default function RequestCallbackWidget() {
           <div className="animate-fade-in card" style={{ width: '100%', maxWidth: '440px', padding: '1.75rem', position: 'relative' }}>
             
             <button
+              type="button"
+              aria-label="Close"
               onClick={() => setIsOpen(false)}
               style={{ position: 'absolute', top: '1rem', right: '1rem', background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}
             >

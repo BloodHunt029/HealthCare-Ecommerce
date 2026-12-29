@@ -13,7 +13,8 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { productSlug, slugify, LEGAL_PAGES } from '../src/routing.js';
-import { PUBLISHED_STATUS, deduplicateProducts, isPublished, withoutCost } from '../src/catalog.js';
+import { PUBLISHED_STATUS, deduplicateProducts, isPublished, productsInCollection, withoutCost } from '../src/catalog.js';
+import { DEPARTMENTS, departmentsNamed } from '../src/departments.js';
 import { withProductBrand } from '../src/storeName.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -121,11 +122,12 @@ async function main() {
     .replace(/\/+$/, '').replace(/^(?!https?:\/\/)/, 'https://');
 
   const collections = new Map(); // slug -> true
-  for (const c of live.layout?.collectionsList || []) {
-    if (c?.name) collections.set(c.slug || slugify(c.name), true);
+  for (const d of DEPARTMENTS) {
+    if (productsInCollection(products, d.name).length) collections.set(slugify(d.name), true);
   }
-  for (const p of products) {
-    if (p.category) collections.set(slugify(p.category), true);
+  // Collections staff added that aren't another name for a department
+  for (const c of live.layout?.collectionsList || []) {
+    if (c?.name && !departmentsNamed(c.name).length) collections.set(c.slug || slugify(c.name), true);
   }
 
   const today = new Date().toISOString().slice(0, 10);

@@ -9,7 +9,7 @@ import Services from './components/Storefront/Services';
 import HelpPage from './components/Storefront/HelpPage';
 import UserPortal from './components/Storefront/UserPortal';
 import SEOManager from './components/Storefront/SEOManager';
-import RequestCallbackWidget from './components/Storefront/RequestCallbackWidget';
+import HelpButton from './components/Storefront/HelpButton';
 import OrderTracking from './components/Storefront/OrderTracking';
 import LegalPage from './components/Storefront/LegalPage';
 import { parsePath, pathFor, findProductBySlug, findCategoryBySlug, LEGAL_PAGES } from './routing';
@@ -20,7 +20,7 @@ import RoleAccessWrapper from './components/Admin/RoleAccessWrapper';
 import { 
   ShieldCheck, LayoutDashboard, ShoppingBag, FolderHeart, 
   Users, TicketPercent, Globe, Award, HelpCircle, ShieldAlert,
-  MessageSquare, BookOpen, ArrowLeft, Settings, LogOut, Plus,
+  BookOpen, ArrowLeft, Settings, LogOut, Plus,
   Eye, Monitor, Smartphone, ExternalLink
 } from 'lucide-react';
 
@@ -335,20 +335,7 @@ function AppContent() {
             )}
           </main>
 
-          {/* Request Callback Floating Widget */}
-          <RequestCallbackWidget />
-
-          {/* WhatsApp floating widget */}
-          <a
-            className="sticky-whatsapp-btn"
-            title="Chat on WhatsApp"
-            aria-label="Chat on WhatsApp"
-            target="_blank"
-            rel="noopener noreferrer"
-            href={`https://wa.me/${(storeSettings?.whatsappPhone || '919342563200').replace(/\D/g, '')}?text=${encodeURIComponent('Hello, I have an equipment inquiry.')}`}
-          >
-            <MessageSquare size={28} fill="white" stroke="none" />
-          </a>
+          <HelpButton product={activeTab === 'catalog' && selectedProductId ? products.find(p => p.id === selectedProductId) : null} />
 
           {/* Storefront Footer */}
           {!layout?.hiddenSections?.includes('footer') && (
@@ -1163,7 +1150,7 @@ function CollectionsManager() {
                     justifyContent: 'center',
                     flexShrink: 0
                   }}>
-                    <img src={col.image} alt={col.name} style={{ width: '80%', height: '80%', objectFit: 'contain' }} />
+                    <img src={col.image || undefined} alt={col.name} style={{ width: '80%', height: '80%', objectFit: 'contain' }} />
                   </div>
                   <div style={{ flex: 1 }}>
                     <h3 style={{ fontSize: '0.95rem', fontWeight: '800', color: 'hsl(var(--text-main))', marginBottom: '0.25rem' }}>{col.name}</h3>

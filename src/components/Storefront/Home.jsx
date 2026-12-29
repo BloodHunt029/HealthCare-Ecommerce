@@ -2,7 +2,8 @@ import React, { useContext } from 'react';
 import { AppContext } from '../../context/AppContext';
 import { ShieldCheck, Truck, RotateCcw, Award, ArrowRight, HelpCircle } from 'lucide-react';
 import ProductCard, { ProductGridLoading } from './ProductCard';
-import { productsInCollection, imageUrl } from '../../catalog';
+import { availableFirst, productsInCollection, imageUrl } from '../../catalog';
+import { collectionLabel } from '../../departments';
 
 export default function Home({ setActiveTab, setSelectedProductId, layoutOverride, isMobileViewport }) {
   const { layout: contextLayout, storeProducts: products, productsLoaded, storeSettings, blogs, faqs } = useContext(AppContext);
@@ -13,6 +14,9 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
     setSelectedProductId(id);
     setActiveTab('catalog');
   };
+
+  // Two saved collections can be names for the same department: show it once
+  const uniqueCollections = (list) => list.filter((c, i) => c?.name && list.findIndex(o => collectionLabel(o?.name) === collectionLabel(c.name)) === i);
 
   const openCollection = (name) => {
     if (typeof window !== 'undefined') window.__pendingCategory = name;
@@ -145,7 +149,7 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
 
       case 'collections':
         const collectionsToDisplay = (effectiveLayout.collectionsList && effectiveLayout.collectionsList.length > 0) 
-          ? effectiveLayout.collectionsList 
+          ? uniqueCollections(effectiveLayout.collectionsList)
           : [
               { name: 'Hospital Bed', image: 'https://images.unsplash.com/photo-1516549655169-df83a0774514?w=200' },
               { name: 'WheelChair', image: 'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?w=200' },
@@ -219,7 +223,7 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
                     }}
                   >
                     <img 
-                      src={imageUrl(picture, 300)} 
+                      src={imageUrl(picture, 300) || undefined} 
                       alt="" 
                       loading="lazy"
                       onError={(e) => {
@@ -235,7 +239,7 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
                     />
                   </div>
                   <div style={{ fontSize: isMobileView ? '0.75rem' : '0.85rem', fontWeight: '700', color: 'hsl(var(--text-main))', lineHeight: '1.2', maxWidth: isMobileView ? '100px' : '125px', margin: '0 auto', textTransform: 'capitalize' }}>
-                    {col.name}
+                    {collectionLabel(col.name)}
                   </div>
                 </button>
                 );
@@ -312,8 +316,10 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
       case 'featured':
         // One row per collection set up in the admin, skipping any with nothing in it
         const featuredCollectionsData = (effectiveLayout.collectionsList?.length ? effectiveLayout.collectionsList : [{ name: 'Hospital Bed' }, { name: 'Wheelchairs' }, { name: 'Walkers & Walkstick' }])
-          .map(col => ({ name: col.name, productsList: productsInCollection(products, col.name).slice(0, 4) }))
-          .filter(col => col.productsList.length > 0)
+          .filter((c, i, list) => uniqueCollections(list).includes(c))
+          .map(col => ({ name: col.name, productsList: availableFirst(productsInCollection(products, col.name)).slice(0, 4) }))
+          // A row that can't be filled looks broken
+          .filter(col => col.productsList.length === 4)
           .slice(0, 3);
         if (productsLoaded && featuredCollectionsData.length === 0) return null;
         const featuredStyles = getSectionStyles('featured', 64, 1280);
@@ -326,8 +332,8 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
             {featuredCollectionsData.map(col => (
               <div key={col.name} style={{ maxWidth: featuredStyles.maxWidth, margin: '0 auto', width: '100%' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', gap: '1rem' }}>
-                  <h2 style={{ fontSize: '1.5rem', fontWeight: '800', color: 'hsl(var(--text-main))', textTransform: 'capitalize' }}>{col.name}</h2>
-                  <button type="button" className="link-button" onClick={() => openCollection(col.name)} aria-label={`View all ${col.name}`}>
+                  <h2 style={{ fontSize: '1.5rem', fontWeight: '800', color: 'hsl(var(--text-main))', textTransform: 'capitalize' }}>{collectionLabel(col.name)}</h2>
+                  <button type="button" className="link-button" onClick={() => openCollection(col.name)} aria-label={`View all ${collectionLabel(col.name)}`}>
                     View all
                   </button>
                 </div>

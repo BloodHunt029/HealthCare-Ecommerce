@@ -6,6 +6,9 @@
 // every product for every visitor would use up the database's daily limit. So every write to a
 // product must set `changedAt`, and products are marked deleted rather than removed.
 
+import { maxQuantity } from './cart.js';
+import { departmentsNamed, departmentsOf, isAccessory } from './departments.js';
+
 /** Status a product needs before shoppers can load it (used in the Firestore query). */
 export const PUBLISHED_STATUS = 'Active';
 
@@ -73,11 +76,23 @@ const tagNames = (p) => {
 };
 
 /**
- * Products in a collection. If staff assigned products to it, exactly those are shown;
- * otherwise products are matched by keyword.
+ * Products in a collection. The shop's departments (and other names for them) show every product
+ * that belongs there, main products first. For any other collection, products staff assigned to it
+ * are shown, or products matched by keyword when there are none.
  */
 export function productsInCollection(products, name) {
   if (!name || name === 'All') return products;
+  const departments = departmentsNamed(name);
+  if (departments.length) {
+    const placed = products.map(p => [p, departmentsOf(p)]);
+    const main = placed.filter(([, d]) => departments.includes(d[0]));
+    return [
+      ...main.filter(([p]) => !isAccessory(p)),
+      ...main.filter(([p]) => isAccessory(p)),
+      ...placed.filter(([, d]) => !departments.includes(d[0]) && d.some(x => departments.includes(x)))
+    ].map(([p]) => p);
+  }
+
   const raw = String(name).toLowerCase().trim();
   const clean = raw.replace(/\b(collection|collections|page|items|store|highlight|highlights)\b/gi, '').trim();
   const sameName = (c) => c === raw || c === clean || (clean.length > 2 && c.includes(clean)) || (c.length > 2 && clean.includes(c));
@@ -86,16 +101,6 @@ export function productsInCollection(products, name) {
   const assigned = products.filter(p => category(p) === raw || category(p) === clean || collectionNames(p).some(sameName));
   if (assigned.length) return assigned;
 
-  const words = clean.includes('bed') || clean === 'cot' ? ['bed', 'cot']
-    : clean.includes('wheelchair') || clean.includes('wheel chair') ? ['wheelchair', 'wheel chair']
-    : /walker|stick|crutch/.test(clean) ? ['walker', 'stick', 'crutch']
-    : null;
-  if (words) {
-    return products.filter(p => {
-      const text = [String(p.title || '').toLowerCase(), ...tagNames(p)];
-      return words.some(w => text.some(t => t.includes(w)));
-    });
-  }
   return products.filter(p => (clean.length > 3 && category(p).includes(clean))
     || tagNames(p).some(t => t === raw || t === clean || (clean.length > 3 && (t.includes(clean) || clean.includes(t)))));
 }
@@ -121,3 +126,42 @@ export const imageUrl = (url, width) => {
   u.searchParams.set('width', String(width));
   return u.toString();
 };
+
+// ---------- Search and order ----------
+
+const SEARCH_WORDS = {
+  cot: ['cot', 'hospital bed'], bed: ['bed', 'cot'], bp: ['bp', 'blood pressure'], sugar: ['glucometer', 'glucose'],
+  temp: ['thermometer'], temperature: ['thermometer'], fever: ['thermometer'], o2: ['oxygen'], potty: ['commode', 'potty'],
+  toilet: ['toilet', 'commode'], pampers: ['diaper'], stick: ['stick', 'cane'], cane: ['stick', 'cane']
+};
+// "wheel chairs" and "wheelchair" are the same search
+const plain = (text) => String(text || '').toLowerCase().replace(/wheel\s+chair/g, 'wheelchair');
+const startsWord = (text, word) => new RegExp(`(^|[^a-z0-9])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).test(text);
+
+/** Products matching every word of a search, best matches first: title, then brand and category, then description. */
+export function searchProducts(products, query) {
+  const words = plain(query).split(/[^a-z0-9.]+/).filter(Boolean)
+    .map(w => (w.length > 3 ? w.replace(/s$/, '') : w));
+  if (!words.length) return products;
+  return products
+    .map(p => {
+      const title = plain(p.title);
+      const middle = plain([p.brand, p.category, p.sku, ...departmentsOf(p), ...tagNames(p)].join(' '));
+      const description = plain(String(p.description || '').replace(/<[^>]*>/g, ' '));
+      let score = 0;
+      for (const word of words) {
+        const options = SEARCH_WORDS[word] || [word];
+        const inText = (text) => options.some(o => startsWord(text, o));
+        const points = inText(title) ? 10 : inText(middle) ? 4 : inText(description) ? 1 : 0;
+        if (!points) return null;
+        score += points;
+      }
+      return { p, score };
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.score - a.score)
+    .map(x => x.p);
+}
+
+/** The same order, with products that can't be bought right now moved to the end. */
+export const availableFirst = (products) => [...products.filter(p => maxQuantity(p) > 0), ...products.filter(p => maxQuantity(p) === 0)];

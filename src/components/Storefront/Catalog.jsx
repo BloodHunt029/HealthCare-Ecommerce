@@ -1,8 +1,10 @@
 import React, { useContext, useState, useEffect, useMemo } from 'react';
 import { AppContext } from '../../context/AppContext';
-import { X } from 'lucide-react';
+import { SlidersHorizontal, X } from 'lucide-react';
 import ProductCard, { ProductGridLoading } from './ProductCard';
-import { productsInCollection, brandKey, discountPercent } from '../../catalog';
+import { availableFirst, brandKey, discountPercent, productsInCollection, searchProducts } from '../../catalog';
+import { DEPARTMENTS, collectionLabel, departmentsNamed } from '../../departments';
+import { maxQuantity } from '../../cart';
 
 export default function Catalog({ setSelectedProductId, initialSearchVal }) {
   const { storeProducts: products, productsLoaded, layout } = useContext(AppContext);
@@ -11,8 +13,10 @@ export default function Catalog({ setSelectedProductId, initialSearchVal }) {
   });
   const [priceFilter, setPriceFilter] = useState('All');
   const [selectedBrand, setSelectedBrand] = useState('All');
-  const [sortBy, setSortBy] = useState('popular');
+  const [sortBy, setSortBy] = useState('recommended');
   const [searchQuery, setSearchQuery] = useState('');
+  const [inStockOnly, setInStockOnly] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false); // phones only: always shown on wide screens
   const [displayPerPage, setDisplayPerPage] = useState(() => String(layout?.productsPerPage || 20));
   const [currentPage, setCurrentPage] = useState(1);
 
@@ -26,7 +30,7 @@ export default function Catalog({ setSelectedProductId, initialSearchVal }) {
   // Reset page to 1 whenever filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [selectedCategory, selectedBrand, priceFilter, searchQuery, displayPerPage]);
+  }, [selectedCategory, selectedBrand, priceFilter, searchQuery, inStockOnly, sortBy, displayPerPage]);
 
   // Handle incoming searches or category selections from other pages
   useEffect(() => {
@@ -73,18 +77,16 @@ export default function Catalog({ setSelectedProductId, initialSearchVal }) {
     }
   }, [initialSearchVal]);
 
-  // Collections staff set up first, then the standard ones that have products
+  // The departments that have products, then any other collections staff set up
+  const shownCategory = collectionLabel(selectedCategory);
   const categories = useMemo(() => {
-    const key = (n) => String(n).toLowerCase().replace(/[^a-z0-9]/g, '').replace(/s$/, '');
-    const seen = new Set();
     const names = [
-      ...(layout?.collectionsList || []).map(c => c?.name),
-      'Hospital Bed', 'Wheelchairs', 'Walkers & Walkstick', 'Home Care', 'Mobility Aid', 'Respiratory Care',
-      'Diagnostics', 'Rehab & Ortho', 'Surgicals & PPE', 'Hospital Supplies', 'Mother & Baby Care'
-    ].filter(n => n && !seen.has(key(n)) && seen.add(key(n)) && productsInCollection(products, n).length > 0);
-    if (selectedCategory !== 'All' && !names.includes(selectedCategory)) names.push(selectedCategory);
+      ...DEPARTMENTS.map(d => d.name),
+      ...(layout?.collectionsList || []).map(c => c?.name).filter(n => n && !departmentsNamed(n).length)
+    ].filter(n => productsInCollection(products, n).length > 0);
+    if (shownCategory !== 'All' && !names.includes(shownCategory)) names.push(shownCategory);
     return ['All', ...names];
-  }, [products, layout?.collectionsList, selectedCategory]);
+  }, [products, layout?.collectionsList, shownCategory]);
 
   // Brands in the catalogue, most products first
   const brands = useMemo(() => {
@@ -99,37 +101,15 @@ export default function Catalog({ setSelectedProductId, initialSearchVal }) {
     return [...byKey.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   }, [products]);
 
-  // Category Description Maps matching AyuMedCare DTC theme
-  const categoryDescriptions = {
-    'All': 'Discover our comprehensive catalog of premium medical and home-care products. Explore mobility solutions, diagnostics monitors, hospital cots and daily patient hygiene support.',
-    'Hospital Bed': 'Discover manual and 5-function electric hospital beds, medical mattresses, guard rails, and ICU cot accessories for home recovery.',
-    'Hospital Bed Collection': 'Discover manual and 5-function electric hospital beds, medical mattresses, guard rails, and ICU cot accessories for home recovery.',
-    'Wheelchairs': 'Find lightweight folding wheelchairs, electric motorized wheelchairs, commode chairs, and mobility transit equipment.',
-    'Wheelchair': 'Find lightweight folding wheelchairs, electric motorized wheelchairs, commode chairs, and mobility transit equipment.',
-    'Walkers & Walkstick': 'Browse height-adjustable aluminum patient walkers, quad cane walking sticks, elbow crutches, and mobility balance aids.',
-    'Walkers & Walkstick Collection': 'Browse height-adjustable aluminum patient walkers, quad cane walking sticks, elbow crutches, and mobility balance aids.',
-    'Home Care': 'Discover hospital beds, bed accessories, incontinence diapers, and bathroom assist safety handles for patient comfort.',
-    'Mobility Aid': 'Find lightweight folding wheelchairs, commode chairs, walkers, and transfer aids engineered for mobility assistance.',
-    'Rehab & Ortho': 'Explore neck braces, lumbar supports, shoulder immobilizers, and rehabilitation aids.',
-    'Medical Devices': 'Track blood pressure, body temperature, blood glucose, and respiratory oxygen metrics with certified monitors.',
-    'Respiratory Care': 'Continuous 10L medical oxygen concentrators, nebulizers, pulse oximeters, and respiratory care equipment.',
-    'Diagnostics': 'Digital blood pressure monitors, glucose meters, clinical thermometers, and diagnostic tools.',
-    'Surgicals & PPE': 'Acquire certified high-filtration face masks, nitrile gloves, isolation gowns, and disinfectants.',
-    'Hospital Supplies': 'Professional lab scrubs, clinical linen, and patient transfer stretchers.',
-    'Mother & Baby Care': 'Gentle maternal hygiene, postpartum support, and infant care equipment.'
-  };
+  const description = shownCategory === 'All'
+    ? 'Medical equipment and daily care products for home. Choose a collection to narrow the list.'
+    : DEPARTMENTS.find(d => d.name === shownCategory)?.about || '';
 
   // Filter logic
-  const filteredProducts = productsInCollection(products, selectedCategory).filter(p => {
+  const filteredProducts = searchProducts(productsInCollection(products, selectedCategory), searchQuery).filter(p => {
     if (!p) return false;
 
-    const pCat = (p.category || '').toLowerCase().trim();
-    const pTitle = (p.title || '').toLowerCase().trim();
-    const pDesc = (p.description || '').toLowerCase().trim();
-    const pBrand = (p.brand || '').toLowerCase().trim();
-    const pTags = Array.isArray(p.tags) 
-      ? p.tags.map(t => String(t || '').toLowerCase().trim()) 
-      : (typeof p.tags === 'string' ? p.tags.split(',').map(t => t.toLowerCase().trim()) : []);
+    if (inStockOnly && maxQuantity(p) === 0) return false;
 
     // Brand filter
     if (selectedBrand !== 'All' && brandKey(p.brand) !== selectedBrand) return false;
@@ -142,22 +122,12 @@ export default function Catalog({ setSelectedProductId, initialSearchVal }) {
       if (priceFilter === 'over10k' && priceNum <= 10000) return false;
     }
 
-    // Search query
-    if (searchQuery.trim().length > 0) {
-      const target = searchQuery.toLowerCase().trim();
-      const titleMatch = pTitle.includes(target);
-      const descMatch = pDesc.includes(target);
-      const brandMatch = pBrand.includes(target);
-      const catMatch = pCat.includes(target);
-      const tagMatch = pTags.some(t => t.includes(target));
-      if (!titleMatch && !descMatch && !brandMatch && !catMatch && !tagMatch) return false;
-    }
-
     return true;
   });
 
   // Sort logic
-  const sortedProducts = [...filteredProducts].sort((a, b) => {
+  // "Recommended" keeps the collection's order (or the best search matches), sold-out products last
+  const sortedProducts = sortBy === 'recommended' ? availableFirst(filteredProducts) : [...filteredProducts].sort((a, b) => {
     if (sortBy === 'price-low') return a.price - b.price;
     if (sortBy === 'price-high') return b.price - a.price;
     if (sortBy === 'discount') return discountPercent(b) - discountPercent(a);
@@ -170,13 +140,15 @@ export default function Catalog({ setSelectedProductId, initialSearchVal }) {
     setPriceFilter('All');
     setSelectedBrand('All');
     setSearchQuery('');
+    setInStockOnly(false);
   };
 
   const priceLabels = { under2k: 'Under ₹2,000', '2k-10k': '₹2,000 to ₹10,000', over10k: 'Over ₹10,000' };
   const activeFilters = [
-    selectedCategory !== 'All' && { label: selectedCategory, clear: () => setSelectedCategory('All') },
+    selectedCategory !== 'All' && { label: shownCategory, clear: () => setSelectedCategory('All') },
     selectedBrand !== 'All' && { label: brands.find(b => b.key === selectedBrand)?.name || selectedBrand, clear: () => setSelectedBrand('All') },
     priceFilter !== 'All' && { label: priceLabels[priceFilter], clear: () => setPriceFilter('All') },
+    inStockOnly && { label: 'In stock', clear: () => setInStockOnly(false) },
     searchQuery.trim() && { label: `"${searchQuery}"`, clear: () => setSearchQuery('') }
   ].filter(Boolean);
 
@@ -192,18 +164,21 @@ export default function Catalog({ setSelectedProductId, initialSearchVal }) {
       {/* Category Heading & Description at the Top */}
       <div className="catalog-header">
         <h1 className="catalog-title">
-          {selectedCategory === 'All' ? 'All products' : selectedCategory}
+          {searchQuery.trim() ? `Results for “${searchQuery.trim()}”` : shownCategory === 'All' ? 'All products' : shownCategory}
         </h1>
         <p className="catalog-desc">
-          {categoryDescriptions[selectedCategory] || (selectedCategory === 'All' ? categoryDescriptions.All : '')}
+          {searchQuery.trim() ? '' : description}
         </p>
       </div>
 
       <div className="catalog-toolbar">
-        <div className="catalog-filters">
+        <div className={`catalog-filters${filtersOpen ? ' open' : ''}`}>
+          <button type="button" className="btn btn-outline catalog-filter-toggle" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(o => !o)}>
+            <SlidersHorizontal size={16} aria-hidden="true" /> {filtersOpen ? 'Hide filters' : `Filter${activeFilters.length ? ` (${activeFilters.length})` : ''}`}
+          </button>
           <label>
             <span>Collection</span>
-            <select className="form-input" value={selectedCategory} onChange={(e) => setSelectedCategory(e.target.value)}>
+            <select className="form-input" value={shownCategory} onChange={(e) => setSelectedCategory(e.target.value)}>
               {categories.map(cat => <option key={cat} value={cat}>{cat === 'All' ? 'All collections' : cat}</option>)}
             </select>
           </label>
@@ -221,13 +196,17 @@ export default function Catalog({ setSelectedProductId, initialSearchVal }) {
               {brands.map(b => <option key={b.key} value={b.key}>{b.name} ({b.count})</option>)}
             </select>
           </label>
-          <label>
+          <label className="catalog-check">
+            <input type="checkbox" checked={inStockOnly} onChange={(e) => setInStockOnly(e.target.checked)} /> In stock only
+          </label>
+          <label className="catalog-sort">
             <span>Sort by</span>
             <select className="form-input" value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
-              <option value="popular">Name: A to Z</option>
+              <option value="recommended">{searchQuery.trim() ? 'Best match' : 'Recommended'}</option>
               <option value="price-low">Price: low to high</option>
               <option value="price-high">Price: high to low</option>
               <option value="discount">Biggest discount</option>
+              <option value="name">Name: A to Z</option>
             </select>
           </label>
         </div>
