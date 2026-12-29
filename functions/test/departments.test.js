@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEPARTMENTS, collectionLabel, departmentsNamed, departmentsOf } from '../../src/departments.js';
 import { availableFirst, productsInCollection, searchProducts } from '../../src/catalog.js';
-import { findCategoryBySlug, slugify } from '../../src/routing.js';
+import { collectionSlug, findCategoryBySlug, slugify } from '../../src/routing.js';
 
 const main = (title, category = 'Uncategorized') => departmentsOf({ title, category })[0];
 
@@ -42,6 +42,10 @@ test('saved menu names, old Shopify categories and web addresses lead to the dep
   assert.equal(collectionLabel('Home > Decor > Backrest Pillows'), 'Backrest Pillows');
   assert.equal(collectionLabel('All'), 'All');
   assert.equal(departmentsNamed('Mobility Aid').length, 2);
+  const layout = { collectionsList: [{ name: 'Wheelchair', slug: 'wheelchair' }, { name: 'Festival Offers', slug: 'festival' }] };
+  assert.equal(collectionSlug('Wheelchair', layout), 'wheelchairs');
+  assert.equal(findCategoryBySlug('wheelchair', [], layout), 'Wheelchair'); // older links still open
+  assert.equal(collectionSlug('Festival Offers', layout), 'festival');
   for (const d of DEPARTMENTS) {
     assert.deepEqual(departmentsNamed(d.name), [d.name]);
     assert.equal(findCategoryBySlug(slugify(d.name), [], {}), d.name);

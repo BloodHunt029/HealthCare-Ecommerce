@@ -1,4 +1,4 @@
-import { DEPARTMENTS } from './departments.js';
+import { DEPARTMENTS, departmentsNamed } from './departments.js';
 
 // URL scheme for the storefront. Plain JS (no React) so the sitemap script can use it too.
 //
@@ -23,8 +23,10 @@ export const slugify = (s) => String(s || '')
 
 export const productSlug = (p) => String(p?.seo?.slug || p?.handle || p?.id || '');
 
-// A collection's URL handle: the admin-set slug if there is one, else derived from its name
+// A collection's URL handle: its department's if it is one, the admin-set slug if there is one, else derived from its name
 export const collectionSlug = (name, layout) => {
+  const departments = departmentsNamed(name);
+  if (departments.length === 1) return slugify(departments[0]);
   const item = (layout?.collectionsList || []).find(c => String(c?.name || '').toLowerCase() === String(name || '').toLowerCase());
   return item?.slug || slugify(name);
 };

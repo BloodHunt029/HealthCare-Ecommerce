@@ -4,19 +4,20 @@
 // its title, so new imports land in the right place too. To override this for one product, set its
 // category in the admin to one of these names. Nothing here changes what is saved.
 
+// `cover` picks the kind of product whose photo stands for the department
 export const DEPARTMENTS = [
-  { name: 'Wheelchairs', about: 'Manual, electric, reclining and commode wheelchairs for home, travel and daily care.' },
-  { name: 'Hospital Beds & Mattresses', about: 'Manual and electric beds, medical and anti-bedsore mattresses, backrests and overbed tables.' },
-  { name: 'Walkers & Walking Sticks', about: 'Walkers, rollators, walking sticks and crutches for steadier walking.' },
-  { name: 'Commode & Bathroom Aids', about: 'Commode chairs, shower chairs and toilet risers for safer bathroom use.' },
-  { name: 'Adult Diapers & Underpads', about: 'Adult diapers, pull-ups, underpads and wipes.' },
-  { name: 'Braces & Supports', about: 'Supports for the knee, back, neck, wrist, elbow, shoulder and ankle.' },
-  { name: 'Respiratory Care', about: 'Oxygen concentrators, nebulizers, steam vaporizers and breathing exercisers.' },
-  { name: 'Health Monitors', about: 'Blood pressure monitors, glucometers, thermometers, pulse oximeters and weighing scales.' },
-  { name: 'Physiotherapy & Pain Relief', about: 'Hot and cold packs, heating belts, massagers and exercise aids.' },
-  { name: 'Women & Baby Care', about: 'Breast pumps, feeding bottles, maternity pads and sanitary pads.' },
-  { name: 'Protection & Hygiene', about: 'Masks, gloves, face shields, protective wear and sanitizers.' },
-  { name: 'Hospital Supplies & Uniforms', about: 'Bedsheets, gowns, scrubs, trays, stretchers and storage.' },
+  { name: 'Wheelchairs', cover: /^foldable wheelchair(?!.*(kid|child|paed))/i, about: 'Manual, electric, reclining and commode wheelchairs for home, travel and daily care.' },
+  { name: 'Hospital Beds & Mattresses', cover: /hospital bed for home/i, about: 'Manual and electric beds, medical and anti-bedsore mattresses, backrests and overbed tables.' },
+  { name: 'Walkers & Walking Sticks', cover: /^adult walker/i, about: 'Walkers, rollators, walking sticks and crutches for steadier walking.' },
+  { name: 'Commode & Bathroom Aids', cover: /^commode chair|commode chair/i, about: 'Commode chairs, shower chairs and toilet risers for safer bathroom use.' },
+  { name: 'Adult Diapers & Underpads', cover: /adult diaper/i, about: 'Adult diapers, pull-ups, underpads and wipes.' },
+  { name: 'Braces & Supports', cover: /knee (cap|support|brace)/i, about: 'Supports for the knee, back, neck, wrist, elbow, shoulder and ankle.' },
+  { name: 'Respiratory Care', cover: /oxygen concentrator/i, about: 'Oxygen concentrators, nebulizers, steam vaporizers and breathing exercisers.' },
+  { name: 'Health Monitors', cover: /blood pressure monitor/i, about: 'Blood pressure monitors, glucometers, thermometers, pulse oximeters and weighing scales.' },
+  { name: 'Physiotherapy & Pain Relief', cover: /gel pack|hot & cold/i, about: 'Hot and cold packs, heating belts, massagers and exercise aids.' },
+  { name: 'Women & Baby Care', cover: /breast pump/i, about: 'Breast pumps, feeding bottles, maternity pads and sanitary pads.' },
+  { name: 'Protection & Hygiene', cover: /n95 mask/i, about: 'Masks, gloves, face shields, protective wear and sanitizers.' },
+  { name: 'Hospital Supplies & Uniforms', cover: /doctor coat|scrubs/i, about: 'Bedsheets, gowns, scrubs, trays, stretchers and storage.' },
   { name: 'Setup Services', about: 'Equipment setup and help at home.' }
 ];
 

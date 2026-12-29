@@ -1,9 +1,9 @@
 import React, { useEffect, useState, useContext } from 'react';
 import { canBackorder, maxQuantity } from '../../cart';
 import { AppContext } from '../../context/AppContext';
-import { productSlug, collectionSlug, slugify, LEGAL_PAGES } from '../../routing';
+import { productSlug, collectionSlug, LEGAL_PAGES } from '../../routing';
 import { productsInCollection } from '../../catalog';
-import { collectionLabel, departmentsNamed } from '../../departments';
+import { collectionLabel } from '../../departments';
 
 export default function SEOManager({ activeTab, selectedProductId, legalPage }) {
   const { storeProducts: products, layout, storeSettings } = useContext(AppContext);
@@ -87,10 +87,8 @@ export default function SEOManager({ activeTab, selectedProductId, legalPage }) 
     } else if (activeTab === 'catalog') {
       // ================= 2. COLLECTION / CATALOG PAGE SEO =================
       const collectionItem = layout.collectionsList?.find(c => c.name.toLowerCase() === currentCategory.toLowerCase());
-      // Old Shopify category addresses point search engines at the department's page
-      const isOneDepartment = departmentsNamed(currentCategory).length === 1;
       const collectionName = collectionLabel(currentCategory);
-      const customSlug = isOneDepartment ? slugify(collectionName) : collectionSlug(currentCategory, layout);
+      const customSlug = collectionSlug(currentCategory, layout);
 
       if (currentCategory && currentCategory !== 'All') {
         title = collectionItem?.metaTitle ? collectionItem.metaTitle : `${collectionName} | ${siteName}`;

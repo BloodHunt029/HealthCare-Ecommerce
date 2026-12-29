@@ -5,6 +5,7 @@ import ProductCard from './ProductCard';
 import RichText from './RichText';
 import { availableFirst, categoryLabel, discountPercent, imageUrl } from '../../catalog';
 import { departmentsOf } from '../../departments';
+import { productHighlights } from '../../highlights';
 import { productQuestion, whatsappHref } from '../../contact';
 import { canBackorder, maxQuantity } from '../../cart';
 
@@ -137,6 +138,8 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
   const phoneHref = `tel:${(storeSettings?.storePhone || '+919342563200').replace(/[^\d+]/g, '')}`;
   const canBuy = maxQuantity(product) > 0;
   const onBackorder = canBackorder(product) && product.stock <= 0;
+
+  const highlights = productHighlights(product);
 
   const specLines = String(product.specificationsText || '').split('\n')
     .map(l => l.replace(/^[•\-*\s]+/, '').trim())
@@ -278,6 +281,12 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
               </div>
             </div>
           </div>
+
+          {highlights.length > 0 && (
+            <dl className="pdp-highlights" aria-label="Key facts">
+              {highlights.map(h => <div key={h.label}><dt>{h.label}</dt><dd>{h.value}</dd></div>)}
+            </dl>
+          )}
 
           {/* Variants Selector */}
           {product.category === 'Home Care' && product.title.includes('Diapers') && (

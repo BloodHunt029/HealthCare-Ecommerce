@@ -1,9 +1,10 @@
 import React, { useContext } from 'react';
 import { AppContext } from '../../context/AppContext';
+import { collectionSlug } from '../../routing';
 import { ShieldCheck, Truck, RotateCcw, Award, ArrowRight, HelpCircle } from 'lucide-react';
 import ProductCard, { ProductGridLoading } from './ProductCard';
-import { availableFirst, productsInCollection, imageUrl } from '../../catalog';
-import { collectionLabel } from '../../departments';
+import { availableFirst, formatPrice, productsInCollection, imageUrl } from '../../catalog';
+import { DEPARTMENTS, collectionLabel } from '../../departments';
 
 export default function Home({ setActiveTab, setSelectedProductId, layoutOverride, isMobileViewport }) {
   const { layout: contextLayout, storeProducts: products, productsLoaded, storeSettings, blogs, faqs } = useContext(AppContext);
@@ -148,16 +149,18 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
         );
 
       case 'collections':
-        const collectionsToDisplay = (effectiveLayout.collectionsList && effectiveLayout.collectionsList.length > 0) 
-          ? uniqueCollections(effectiveLayout.collectionsList)
-          : [
-              { name: 'Hospital Bed', image: 'https://images.unsplash.com/photo-1516549655169-df83a0774514?w=200' },
-              { name: 'WheelChair', image: 'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?w=200' },
-              { name: 'Commode WheelChair', image: 'https://images.unsplash.com/photo-1584515979956-d9f6e5d09982?w=200' },
-              { name: 'Rehab and Ortho', image: 'https://images.unsplash.com/photo-1581594693702-fbdc51b2763b?w=200' },
-              { name: 'Diaper and Pads', image: 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?w=200' },
-              { name: 'Walkers and Crutches', image: 'https://images.unsplash.com/photo-1519494026892-80bbd2d6fd0d?w=200' }
-            ];
+        // The collections staff chose come first, then every other department that has products.
+        // Services have their own page and button.
+        const collectionsToDisplay = uniqueCollections([
+          ...(effectiveLayout.collectionsList || []),
+          ...DEPARTMENTS.filter(d => d.cover).map(d => ({ name: d.name }))
+        ]).map(col => {
+          const items = availableFirst(productsInCollection(products, col.name));
+          const cover = DEPARTMENTS.find(d => d.name === collectionLabel(col.name))?.cover;
+          // Stock photos don't show what's in the collection: use one of its products instead
+          const ownPhoto = col.image && !col.image.includes('images.unsplash.com') ? col.image : null;
+          return { name: col.name, count: items.length, picture: ownPhoto || (items.find(p => cover?.test(p.title)) || items[0])?.image };
+        }).filter(col => col.count > 0 || !productsLoaded);
         const collectionsStyles = getSectionStyles('collections', 64, 1280);
 
         return (
@@ -165,7 +168,7 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
             <div style={{ maxWidth: collectionsStyles.maxWidth, margin: '0 auto' }}>
             {/* Header row */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem' }}>
-              <h2 style={{ fontSize: '1.5rem', fontWeight: '800', color: 'hsl(var(--text-main))' }}>Our collections</h2>
+              <h2 style={{ fontSize: '1.5rem', fontWeight: '800', color: 'hsl(var(--text-main))' }}>Shop by category</h2>
               <button 
                 onClick={() => setActiveTab('catalog')} 
                 className="link-button"
@@ -174,76 +177,24 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
               </button>
             </div>
             
-            {/* Horizontal Row of circular categories */}
-            <div 
-              className="collections-row"
-              style={{
-                display: 'flex',
-                flexWrap: 'nowrap',
-                overflowX: 'auto',
-                justifyContent: collectionsToDisplay.length > 5 ? 'flex-start' : (isMobileView ? 'flex-start' : 'center'),
-                gap: isMobileView ? '1.25rem' : '1.75rem',
-                padding: '0.5rem 0.25rem 1rem',
-                marginBottom: '2rem',
-                WebkitOverflowScrolling: 'touch',
-                scrollbarWidth: 'none'
-              }}
-            >
-              {collectionsToDisplay.map((col, i) => {
-                // Stock photos don't show what's in the collection: use one of its products instead
-                const isStockPhoto = !col.image || col.image.includes('images.unsplash.com');
-                const picture = (isStockPhoto && productsInCollection(products, col.name)[0]?.image) || col.image;
-                return (
-                <button
-                  type="button"
-                  key={i} 
-                  className="collections-item"
-                  style={{ 
-                    textAlign: 'center', 
-                    cursor: 'pointer', 
-                    flex: '0 0 auto',
-                    width: isMobileView ? '105px' : '140px'
+            <div className={`department-grid${isMobileView ? ' compact' : ''}`}>
+              {collectionsToDisplay.map(col => (
+                <a
+                  key={col.name}
+                  className="department-tile"
+                  href={`/collections/${encodeURIComponent(collectionSlug(col.name, effectiveLayout))}`}
+                  onClick={(e) => {
+                    if (e.metaKey || e.ctrlKey || e.shiftKey) return; // let the browser open a new tab
+                    e.preventDefault();
+                    openCollection(col.name);
                   }}
-                  onClick={() => openCollection(col.name)}
                 >
-                  <div 
-                    className="collections-circle card-hover"
-                    style={{ 
-                      width: isMobileView ? '95px' : '135px', 
-                      height: isMobileView ? '95px' : '135px', 
-                      borderRadius: '50%', 
-                      backgroundColor: '#ffffff', 
-                      border: '1px solid hsl(var(--border))',
-                      display: 'flex', 
-                      alignItems: 'center', 
-                      justifyContent: 'center', 
-                      overflow: 'hidden', 
-                      margin: '0 auto 0.5rem',
-                      transition: 'transform 0.2s ease, box-shadow 0.2s ease'
-                    }}
-                  >
-                    <img 
-                      src={imageUrl(picture, 300) || undefined} 
-                      alt="" 
-                      loading="lazy"
-                      onError={(e) => {
-                        e.target.onerror = null;
-                        e.target.src = 'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?w=300';
-                      }}
-                      style={{ 
-                        width: '100%', 
-                        height: '100%', 
-                        objectFit: 'contain',
-                        padding: '14%'
-                      }} 
-                    />
-                  </div>
-                  <div style={{ fontSize: isMobileView ? '0.75rem' : '0.85rem', fontWeight: '700', color: 'hsl(var(--text-main))', lineHeight: '1.2', maxWidth: isMobileView ? '100px' : '125px', margin: '0 auto', textTransform: 'capitalize' }}>
-                    {collectionLabel(col.name)}
-                  </div>
-                </button>
-                );
-              })}
+                  <span className="department-photo">
+                    {col.picture && <img src={imageUrl(col.picture, 300)} alt="" loading="lazy" decoding="async" width="150" height="150" />}
+                  </span>
+                  <span className="department-name">{collectionLabel(col.name)}</span>
+                </a>
+              ))}
             </div>
             </div>
           </section>
@@ -253,6 +204,13 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
       case 'slideshow':
       case 'confidence_banner':
         const bannerStyles = getSectionStyles('banner', 32, 1280);
+        // Without a banner picture of the store's own, show two real products instead of a stock photo
+        const bannerProducts = effectiveLayout.bannerImage ? [] : ['Hospital Beds & Mattresses', 'Wheelchairs']
+          .map(name => {
+            const items = availableFirst(productsInCollection(products, name));
+            const cover = DEPARTMENTS.find(d => d.name === name).cover;
+            return items.find(p => cover.test(p.title)) || items[0];
+          }).filter(Boolean);
         return (
           <section key={sectionName} style={{ borderBottom: '1px solid hsl(var(--border))', backgroundColor: 'hsl(var(--background))', minHeight: bannerStyles.minHeight }}>
             <div style={{ maxWidth: bannerStyles.maxWidth, margin: '0 auto', padding: bannerStyles.padding }}>
@@ -261,25 +219,28 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
                 position: 'relative',
                 borderRadius: 'var(--radius-lg)',
                 overflow: 'hidden',
-                backgroundImage: `url(${effectiveLayout.bannerImage || 'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?w=1200'})`,
+                backgroundImage: effectiveLayout.bannerImage ? `url(${effectiveLayout.bannerImage})` : 'linear-gradient(120deg, #0f4f47 0%, #1a7f72 100%)',
                 backgroundSize: 'cover',
                 backgroundPosition: 'center',
                 minHeight: '280px',
                 display: 'flex',
+                flexWrap: 'wrap',
                 alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '1.75rem',
                 padding: 'clamp(1.5rem, 5vw, 3rem)',
                 boxShadow: 'var(--shadow-lg)'
               }}>
-                {/* Dark overlay gradient */}
-                <div style={{
+                {/* Dark overlay gradient, so the text is readable over a photo */}
+                {effectiveLayout.bannerImage && <div style={{
                   position: 'absolute',
                   top: 0, left: 0, right: 0, bottom: 0,
                   background: 'linear-gradient(90deg, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.7) 40%, rgba(0,0,0,0.1) 100%)',
                   zIndex: 1
-                }}></div>
+                }}></div>}
 
                 {/* Text content */}
-                <div style={{ position: 'relative', zIndex: 2, maxWidth: '650px', color: 'white' }} className="animate-fade-in">
+                <div style={{ position: 'relative', zIndex: 2, flex: '1 1 300px', maxWidth: '650px', color: 'white' }} className="animate-fade-in">
                   <h2 style={{ 
                     fontSize: isMobileView ? '1.6rem' : 'clamp(1.6rem, 4vw, 2.5rem)', 
                     fontWeight: '800', 
@@ -307,6 +268,18 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
                     Shop Now
                   </button>
                 </div>
+
+                {bannerProducts.length > 0 && (
+                  <div className="banner-products">
+                    {bannerProducts.map(p => (
+                      <button key={p.id} type="button" onClick={() => handleProductClick(p.id)}>
+                        <img src={imageUrl(p.image, 400)} alt="" loading="lazy" decoding="async" width="200" height="200" />
+                        <span>{p.title}</span>
+                        <strong>{formatPrice(p.price)}</strong>
+                      </button>
+                    ))}
+                  </div>
+                )}
 
               </div>
             </div>
