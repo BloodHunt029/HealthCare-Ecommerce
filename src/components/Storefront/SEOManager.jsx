@@ -134,8 +134,8 @@ export default function SEOManager({ activeTab, selectedProductId, legalPage }) 
       // ================= 3. OTHER PAGES SEO =================
       switch (activeTab) {
         case 'services':
-          title = `Home Care Nursing & Equipment Services | ${siteName}`;
-          description = `Professional home care nursing, patient attendant care, and medical equipment rentals from ${siteName}.`;
+          title = `Care Services at Home in Chennai | ${siteName}`;
+          description = `Home safety assessments, medical equipment setup and help finding a caregiver in Chennai, from ${siteName}.`;
           canonicalUrl = `${baseOrigin}/services`;
           break;
         case 'blog':

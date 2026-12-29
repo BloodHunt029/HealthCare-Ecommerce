@@ -1370,6 +1370,7 @@ input:checked + .toggle-slider:before {
 .link-button:hover { text-decoration: underline; }
 
 .pdp-container { width: 100%; padding: 1.5rem 1.5rem 3rem; }
+.pdp-grid > * { min-width: 0; }
 .pdp-zoom-hint { display: flex; align-items: center; gap: 0.4rem; font-size: 0.8rem; color: hsl(var(--text-muted)); }
 .pdp-tabs { display: flex; gap: 1.5rem; overflow-x: auto; border-bottom: 1px solid hsl(var(--border)); margin-bottom: 1.5rem; }
 .pdp-tabs button { min-height: 44px; font-size: 0.95rem; font-weight: 600; white-space: nowrap; color: hsl(var(--text-muted)); border-bottom: 2px solid transparent; }
@@ -1577,6 +1578,16 @@ body:has(.checkout-page) .sticky-whatsapp-btn, body:has(.checkout-page) .callbac
 .help-byline { margin-bottom: 1.25rem; font-size: 0.9rem; color: hsl(var(--text-muted)); }
 .help-lead { margin-bottom: 1.25rem; font-size: 1.1rem; line-height: 1.6; }
 .help-body { line-height: 1.75; white-space: pre-line; }
+
+.service-option { align-items: flex-start; }
+.service-option input { margin-top: 0.2rem; }
+.service-option > span { flex: 1; min-width: 0; }
+.service-option-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; }
+.service-option-head > span { font-size: 0.9rem; font-weight: 700; color: hsl(var(--primary)); }
+.service-option small { margin-top: 0.3rem; line-height: 1.5; }
+.service-details { min-height: 96px; font-family: inherit; }
+.service-contact .contact-buttons { justify-content: center; }
+.service-again { margin-top: 1.5rem; }
 
 @media (max-width: 768px) {
   .narrow-page, .account-page { padding: 1.25rem 0.85rem 2rem; }

@@ -10,17 +10,28 @@ export default function RequestCallbackWidget() {
   const [pincode, setPincode] = useState('');
   const [topic, setTopic] = useState('Product Choice Assistance');
   const [submitted, setSubmitted] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [failed, setFailed] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!name || !phone) return;
+    if (!name || !phone || sending) return;
 
-    submitLead({
-      name,
-      phone,
-      pincode: pincode || '600089',
-      need: `[Callback Request] Topic: ${topic}`
-    });
+    setSending(true);
+    setFailed(false);
+    try {
+      await submitLead({
+        name,
+        phone,
+        pincode: pincode || '600089',
+        need: `[Callback Request] Topic: ${topic}`
+      });
+    } catch {
+      setFailed(true);
+      return;
+    } finally {
+      setSending(false);
+    }
 
     setSubmitted(true);
     setTimeout(() => {
@@ -156,12 +167,15 @@ export default function RequestCallbackWidget() {
                   <span>100% Privacy Guarantee. We never spam or share your contact details.</span>
                 </div>
 
+                {failed && <div className="field-error" role="alert">We couldn't send your request. Check your connection and try again.</div>}
+
                 <button
                   type="submit"
+                  disabled={sending}
                   className="btn btn-primary"
                   style={{ padding: '0.75rem', fontWeight: '800', fontSize: '0.95rem', width: '100%' }}
                 >
-                  Call Me Back
+                  {sending ? 'Sending…' : 'Call Me Back'}
                 </button>
               </form>
             )}

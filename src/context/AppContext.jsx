@@ -1275,7 +1275,8 @@ export const AppProvider = ({ children }) => {
   };
 
   // Lead / Service callback submission
-  const submitLead = (payload) => {
+  /** Saves an enquiry for staff. Rejects if it wasn't saved, so the form can say so. */
+  const submitLead = async (payload) => {
     const newLead = {
       id: `l_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       name: String(payload.name || '').trim().substring(0, 200),
@@ -1286,10 +1287,17 @@ export const AppProvider = ({ children }) => {
       status: 'new'
     };
     // Each storefront lead is its own document (visitors may create, only staff may read)
-    if (db) {
-      setDoc(doc(db, 'healthcare_leads', newLead.id), newLead).catch((err) => {
-        console.error('Firestore save error for lead:', err);
-      });
+    if (!db) throw new Error('No database connection');
+    let timer;
+    // Offline, a save waits forever instead of failing
+    const tooLong = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Saving took too long')), 15000); });
+    try {
+      await Promise.race([setDoc(doc(db, 'healthcare_leads', newLead.id), newLead), tooLong]);
+    } catch (err) {
+      console.error('Firestore save error for lead:', err);
+      throw err;
+    } finally {
+      clearTimeout(timer);
     }
     setLeadsSaved(prev => [newLead, ...prev]);
     return newLead;
