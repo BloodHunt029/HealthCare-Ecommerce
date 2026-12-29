@@ -4,7 +4,7 @@ import { Truck, HelpCircle, Phone, ArrowLeft, Search, ShoppingBag, Heart, Share2
 import ProductCard from './ProductCard';
 import RichText from './RichText';
 import { categoryLabel, discountPercent, imageUrl, productsInCollection } from '../../catalog';
-import { maxQuantity } from '../../cart';
+import { canBackorder, maxQuantity } from '../../cart';
 
 // Filler the CSV importer used to add to every product; says nothing about the item
 const FILLER_SPECS = ['high clinical grade durability', 'certified patient safety'];
@@ -96,7 +96,7 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
 
   const handleAddToCart = () => {
     if (quantity > canAdd) {
-      showToast(canAdd === 0 ? `All ${maxQuantity(product)} in stock are already in your cart` : `Only ${canAdd} more in stock`, 'info');
+      showToast(canBackorder(product) ? `At most ${maxQuantity(product)} per order` : canAdd === 0 ? `All ${maxQuantity(product)} in stock are already in your cart` : `Only ${canAdd} more in stock`, 'info');
       setQuantity(Math.max(1, canAdd));
       return;
     }
@@ -133,6 +133,7 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
   const category = categoryLabel(product.category);
   const phoneHref = `tel:${(storeSettings?.storePhone || '+919840123456').replace(/[^\d+]/g, '')}`;
   const canBuy = maxQuantity(product) > 0;
+  const onBackorder = canBackorder(product) && product.stock <= 0;
 
   const specLines = String(product.specificationsText || '').split('\n')
     .map(l => l.replace(/^[•\-*\s]+/, '').trim())
@@ -340,7 +341,9 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
           {/* Delivery & Stock availability info */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', fontSize: '0.85rem' }}>
             <div>
-              Status: {canBuy ? (
+              Status: {onBackorder ? (
+                <span style={{ color: 'hsl(var(--primary))', fontWeight: '700' }}>Available on backorder. We will confirm the delivery date.</span>
+              ) : canBuy ? (
                 <span style={{ color: 'hsl(var(--success))', fontWeight: '700' }}>In stock{product.stock <= 5 ? ` (only ${product.stock} left)` : ''}</span>
               ) : (
                 <span style={{ color: 'hsl(var(--destructive))', fontWeight: '700' }}>Out of Stock</span>

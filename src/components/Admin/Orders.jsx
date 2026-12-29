@@ -1,6 +1,7 @@
 import React, { useContext, useState } from 'react';
 import { AppContext } from '../../context/AppContext';
 import { callFunction } from '../../config/firebase';
+import { escapeHtml as esc, invoiceTax, productTax } from '../../tax';
 import OrderWhatsAppPanel from './OrderWhatsAppPanel';
 import { 
   Calendar, Search, Check, Ban, DollarSign, Download, 
@@ -11,6 +12,7 @@ import {
 export default function Orders() {
   const { orders, products, customers, setCustomers, createOrder, updateOrderStatus, updatePaymentStatus, exportToCSV, showConfirm, showToast, storeSettings } = useContext(AppContext);
   const [isRefunding, setIsRefunding] = useState(false);
+  const [isCancelling, setIsCancelling] = useState(false);
   
   // View Toggle: Table View vs Shopify Create Order Page View
   const [isCreatingOrderPage, setIsCreatingOrderPage] = useState(false);
@@ -125,7 +127,8 @@ export default function Orders() {
             price: p.price,
             qty: 1,
             image: p.image,
-            category: p.category
+            category: p.category,
+            ...productTax(p, storeSettings)
           });
         }
       });
@@ -317,12 +320,38 @@ export default function Orders() {
     );
   };
 
+  const handleCancelOrder = (order) => {
+    const fromStorefront = order.source === 'storefront';
+    const notes = [
+      `Cancel order #${order.id}?`,
+      fromStorefront && (order.status === 'shipped' ? 'Its stock is put back, so do this only once the goods have been returned.' : 'Its stock is put back.'),
+      ['paid', 'partially_refunded'].includes(order.paymentStatus) && 'The payment is not refunded automatically: use "Issue refunds" as well.',
+      'This cannot be undone.'
+    ].filter(Boolean).join(' ');
+    showConfirm('Cancel order', notes, async () => {
+      // Orders entered by staff never reduced stock, so only their status changes
+      if (!fromStorefront) {
+        updateOrderStatus(order.id, 'cancelled');
+        return;
+      }
+      setIsCancelling(true);
+      try {
+        await callFunction('cancelOrder', { orderId: order.id });
+        showToast(`Order #${order.id} cancelled and its stock put back.`);
+      } catch (err) {
+        showToast(`Error: the order was not cancelled. ${err.message}`, 'error', 7000);
+      } finally {
+        setIsCancelling(false);
+      }
+    }, 'Cancel order');
+  };
+
   const handlePrintGstLabel = (order) => {
     const printWindow = window.open('', '_blank');
     printWindow.document.write(`
       <html>
         <head>
-          <title>Shipping Label - ${order.id}</title>
+          <title>Shipping Label - ${esc(order.id)}</title>
           <style>
             body { font-family: sans-serif; padding: 20px; text-align: center; }
             .label-box { border: 3px double #000; padding: 20px; border-radius: 8px; max-width: 450px; margin: 0 auto; text-align: left; }
@@ -335,18 +364,18 @@ export default function Orders() {
           <div class="label-box">
             <div class="header">
               <div>
-                <strong>${storeSettings?.storeName || 'AyuMedCare'} Ship Label</strong><br/>
+                <strong>${esc(storeSettings?.storeName || 'AyuMedCare')} Ship Label</strong><br/>
                 Express Courier Services
               </div>
               <div class="qr-mock"></div>
             </div>
-            <div>To: <strong>${order.shippingAddress.name}</strong></div>
-            <div>Phone: ${order.shippingAddress.phone}</div>
-            <div>Address: ${order.shippingAddress.address}</div>
-            <div>City: ${order.shippingAddress.city}</div>
-            <div class="pincode">PIN: ${order.shippingAddress.pincode}</div>
+            <div>To: <strong>${esc(order.shippingAddress.name)}</strong></div>
+            <div>Phone: ${esc(order.shippingAddress.phone)}</div>
+            <div>Address: ${esc(order.shippingAddress.address)}</div>
+            <div>City: ${esc(order.shippingAddress.city)}</div>
+            <div class="pincode">PIN: ${esc(order.shippingAddress.pincode)}</div>
             <hr/>
-            <div><strong>Items:</strong> ${order.items.map(i => `${i.title} (x${i.qty})`).join(', ')}</div>
+            <div><strong>Items:</strong> ${order.items.map(i => `${esc(i.title)} (x${esc(i.qty)})`).join(', ')}</div>
             <div><strong>Weight / Volumetric:</strong> Auto-calculated Cargo</div>
           </div>
           <script>window.print();</script>
@@ -357,15 +386,16 @@ export default function Orders() {
   };
 
   const handlePrintB2bTaxInvoice = (order) => {
+    const { lines, rates, interState, total } = invoiceTax(order, products, storeSettings);
+    const noHsn = lines.filter(l => !l.hsnCode).length;
+    if (noHsn) showToast(`${noHsn} item(s) on this invoice have no HSN code. Add it on the product page.`, 'info', 7000);
+    const money = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     const printWindow = window.open('', '_blank');
-    const cgst = (order.total * 0.06).toFixed(2);
-    const sgst = (order.total * 0.06).toFixed(2);
-    const taxable = (order.total * 0.88).toFixed(2);
 
     printWindow.document.write(`
       <html>
         <head>
-          <title>GST Tax Invoice - ${order.id}</title>
+          <title>GST Tax Invoice - ${esc(order.id)}</title>
           <style>
             body { font-family: 'Segoe UI', Arial, sans-serif; padding: 30px; color: #1e293b; line-height: 1.5; }
             .invoice-card { border: 2px solid #0d9488; border-radius: 12px; padding: 25px; max-width: 800px; margin: 0 auto; }
@@ -387,30 +417,32 @@ export default function Orders() {
           <div class="invoice-card">
             <div class="header">
               <div>
-                <div class="logo">${storeSettings?.storeName || 'AyuMedCare'}</div>
-                <div>${[storeSettings?.legalEntityName, storeSettings?.addressLine1, storeSettings?.addressLine2, storeSettings?.city, storeSettings?.pincode].filter(Boolean).join(', ')}</div>
-                <div><strong>GSTIN:</strong> ${storeSettings?.gstNumber || ''} | <strong>PAN:</strong> ${storeSettings?.panNumber || ''}</div>
+                <div class="logo">${esc(storeSettings?.storeName || 'AyuMedCare')}</div>
+                <div>${esc([storeSettings?.legalEntityName, storeSettings?.addressLine1, storeSettings?.addressLine2, storeSettings?.city, storeSettings?.pincode].filter(Boolean).join(', '))}</div>
+                <div><strong>GSTIN:</strong> ${esc(storeSettings?.gstNumber)} | <strong>PAN:</strong> ${esc(storeSettings?.panNumber)}</div>
               </div>
               <div style="text-align: right;">
                 <h2 style="margin: 0; color: #0d9488;">TAX INVOICE</h2>
-                <div style="font-size: 13px; margin-top: 6px;">Invoice No: <strong>${order.id}</strong></div>
-                <div style="font-size: 13px;">Date: ${order.date}</div>
+                <div style="font-size: 13px; margin-top: 6px;">Invoice No: <strong>${esc(order.invoiceNumber || order.id)}</strong></div>
+                <div style="font-size: 13px;">Order: ${esc(order.id)}</div>
+                <div style="font-size: 13px;">Date: ${esc(order.date)}</div>
               </div>
             </div>
 
             <div class="grid">
               <div class="panel">
                 <h4>BILLED TO (RECIPIENT)</h4>
-                <div><strong>${order.customerName}</strong></div>
-                <div>${order.shippingAddress.address}</div>
-                <div>${order.shippingAddress.city} - ${order.shippingAddress.pincode}</div>
-                <div>Phone: ${order.customerPhone}</div>
+                <div><strong>${esc(order.gstDetails?.companyName || order.customerName)}</strong></div>
+                ${order.gstDetails?.gstNumber ? `<div>GSTIN: ${esc(order.gstDetails.gstNumber)}</div>` : ''}
+                <div>${esc(order.shippingAddress.address)}</div>
+                <div>${esc(order.shippingAddress.city)} - ${esc(order.shippingAddress.pincode)}</div>
+                <div>Phone: ${esc(order.customerPhone)}</div>
               </div>
               <div class="panel">
                 <h4>PAYMENT & STATUS</h4>
-                <div>Payment Method: <strong>${order.paymentMethod.toUpperCase()}</strong></div>
-                <div>Payment Status: <strong>${order.paymentStatus.toUpperCase()}</strong></div>
-                <div>Fulfillment: <strong>${order.status.toUpperCase()}</strong></div>
+                <div>Payment Method: <strong>${esc(order.paymentMethod).toUpperCase()}</strong></div>
+                <div>Payment Status: <strong>${esc(order.paymentStatus).toUpperCase()}</strong></div>
+                <div>Fulfillment: <strong>${esc(order.status).toUpperCase()}</strong></div>
               </div>
             </div>
 
@@ -422,28 +454,37 @@ export default function Orders() {
                   <th>HSN Code</th>
                   <th>Qty</th>
                   <th>Rate (₹)</th>
+                  <th>GST</th>
                   <th>Amount (₹)</th>
                 </tr>
               </thead>
               <tbody>
-                ${order.items.map((item, idx) => `
+                ${lines.map((item, idx) => `
                   <tr>
                     <td>${idx + 1}</td>
-                    <td><strong>${item.title}</strong></td>
-                    <td>9021.10</td>
-                    <td>${item.qty}</td>
-                    <td>₹${item.price.toLocaleString('en-IN')}.00</td>
-                    <td>₹${(item.price * item.qty).toLocaleString('en-IN')}.00</td>
+                    <td><strong>${esc(item.title)}</strong>${item.variant ? ` (${esc(item.variant)})` : ''}</td>
+                    <td>${esc(item.hsnCode) || '—'}</td>
+                    <td>${esc(item.qty)}</td>
+                    <td>${money(item.price)}</td>
+                    <td>${item.gstRate}%</td>
+                    <td>${money(item.amount)}</td>
                   </tr>
                 `).join('')}
               </tbody>
             </table>
 
             <div class="totals">
-              <div><span>Taxable Amount:</span> <span>₹${taxable}</span></div>
-              <div><span>CGST (6%):</span> <span>₹${cgst}</span></div>
-              <div><span>SGST (6%):</span> <span>₹${sgst}</span></div>
-              <div class="grand-total"><span>Grand Total:</span> <span>₹${order.total.toLocaleString('en-IN')}.00</span></div>
+              ${order.discountAmount > 0 ? `<div><span>Discount:</span> <span>−${money(order.discountAmount)}</span></div>` : ''}
+              ${order.shippingFee > 0 ? `<div><span>Delivery:</span> <span>${money(order.shippingFee)}</span></div>` : ''}
+              ${rates.map(r => `
+                <div><span>Taxable value at ${r.gstRate}%:</span> <span>${money(r.taxable)}</span></div>
+                ${interState
+                  ? `<div><span>IGST (${r.gstRate}%):</span> <span>${money(r.tax)}</span></div>`
+                  : `<div><span>CGST (${r.gstRate / 2}%):</span> <span>${money(r.tax / 2)}</span></div>
+                     <div><span>SGST (${r.gstRate / 2}%):</span> <span>${money(r.tax / 2)}</span></div>`}
+              `).join('')}
+              <div class="grand-total"><span>Grand Total:</span> <span>${money(total)}</span></div>
+              <div><small>Prices include GST.</small></div>
             </div>
 
             <div class="footer">
@@ -1568,7 +1609,7 @@ export default function Orders() {
               </button>
 
               <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem' }}>
-                {selectedOrder.status !== 'fulfilled' && (
+                {!['fulfilled', 'cancelled'].includes(selectedOrder.status) && (
                   <button 
                     className="btn btn-accent btn-sm" 
                     onClick={() => updateOrderStatus(selectedOrder.id, 'fulfilled')}
@@ -1577,7 +1618,7 @@ export default function Orders() {
                     Mark Fulfilled
                   </button>
                 )}
-                {selectedOrder.status !== 'shipped' && (
+                {!['shipped', 'cancelled'].includes(selectedOrder.status) && (
                   <button 
                     className="btn btn-secondary btn-sm" 
                     onClick={() => updateOrderStatus(selectedOrder.id, 'shipped')}
@@ -1587,6 +1628,11 @@ export default function Orders() {
                   </button>
                 )}
               </div>
+              {!['cancelled', 'fulfilled', 'delivered', 'awaiting_payment'].includes(selectedOrder.status) && (
+                <button type="button" className="btn btn-ghost btn-sm" disabled={isCancelling} onClick={() => handleCancelOrder(selectedOrder)} style={{ color: 'hsl(var(--destructive))' }}>
+                  <Ban size={14} aria-hidden="true" /> {isCancelling ? 'Cancelling…' : 'Cancel order'}
+                </button>
+              )}
             </div>
 
             <OrderWhatsAppPanel order={selectedOrder} />

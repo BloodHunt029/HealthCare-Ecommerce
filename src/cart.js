@@ -5,9 +5,15 @@ export const MAX_QTY = 99;
 export const DEFAULT_FREE_SHIPPING_THRESHOLD = 2000;
 export const DEFAULT_SHIPPING_FEE = 150;
 
+/**
+ * Keep selling when stock runs out? The older allowBackorder field is ignored on purpose: the first
+ * CSV import set it on every product, including those that must not be oversold.
+ */
+export const canBackorder = (product) => product?.inventoryPolicy === 'continue';
+
 /** How many of a product one order can contain: 0 means out of stock. */
 export const maxQuantity = (product) =>
-  typeof product?.stock === 'number' ? Math.max(0, Math.min(product.stock, MAX_QTY)) : MAX_QTY;
+  typeof product?.stock === 'number' && !canBackorder(product) ? Math.max(0, Math.min(product.stock, MAX_QTY)) : MAX_QTY;
 
 export const cartItemKey = (item) =>
   item.cartItemId || `${item.id}_${item.type || 'buy'}_${item.variant ? String(item.variant).replace(/\s+/g, '_') : 'std'}`;
@@ -29,12 +35,15 @@ export function cartLines(cart, products, catalogReady) {
     let problem = null;
     if (!product && catalogReady) problem = 'No longer available. Please remove it.';
     else if (product && maxQuantity(product) === 0) problem = 'Out of stock. Please remove it.';
-    else if (product && item.qty > max) problem = `Only ${maxQuantity(product)} in stock. Please reduce the quantity.`;
+    else if (product && item.qty > max) problem = canBackorder(product)
+      ? `At most ${MAX_QTY} per order. Please reduce the quantity.`
+      : `Only ${maxQuantity(product)} in stock. Please reduce the quantity.`;
+    const backorder = !problem && canBackorder(product) && typeof product.stock === 'number' && inCart.get(String(item.id)) > product.stock;
     const price = Number(product?.price ?? item.price) || 0;
     return {
       key: cartItemKey(item), id: item.id, qty: item.qty, variant: item.variant || null, type: item.type || 'buy',
       title: product?.title || item.title, image: product?.image || item.image,
-      price, lineTotal: price * item.qty, max, problem
+      price, lineTotal: price * item.qty, max, problem, backorder
     };
   });
 }

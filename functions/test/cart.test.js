@@ -37,7 +37,9 @@ test('shopper totals always match the server', () => {
 });
 
 test('stock limits, shared across sizes, and current prices', () => {
-  assert.equal(maxQuantity({ stock: 0, allowBackorder: true }), 0);
+  assert.equal(maxQuantity({ stock: 0, allowBackorder: true }), 0, 'the old flag was set on every product, so it is ignored');
+  assert.equal(maxQuantity({ stock: 0, inventoryPolicy: 'deny' }), 0);
+  assert.equal(maxQuantity({ stock: -2, inventoryPolicy: 'continue' }), MAX_QTY);
   assert.equal(maxQuantity({ stock: -2 }), 0);
   assert.equal(maxQuantity({}), 99);
   const lines = cartLines([{ id: 'b', qty: 2, variant: 'M', price: 1 }, { id: 'b', qty: 2, variant: 'L', price: 1 }], products, true);
@@ -46,6 +48,18 @@ test('stock limits, shared across sizes, and current prices', () => {
   assert.match(lines[0].problem, /Only 3 in stock/);
   assert.equal(cartLines([{ id: 'gone', qty: 1, price: 5 }], products, false)[0].problem, null);
   assert.match(cartLines([{ id: 'gone', qty: 1, price: 5 }], products, true)[0].problem, /No longer available/);
+});
+
+test('backorders: shopper and server agree on what can be ordered', () => {
+  for (const stock of [-3, 0, 2, 50]) {
+    for (const inventoryPolicy of ['continue', 'deny', undefined]) {
+      const product = { id: 'x', title: 'X', price: 100, stock, inventoryPolicy, allowBackorder: true, status: 'Active' };
+      const line = cartLines([{ id: 'x', qty: 5 }], [product], true)[0];
+      const order = () => priceOrder({ items: [{ id: 'x', qty: 5 }], products: { x: product }, discounts: [], settings: {} });
+      if (line.problem) assert.throws(order); else assert.doesNotThrow(order);
+      assert.equal(line.backorder, inventoryPolicy === 'continue' && stock < 5);
+    }
+  }
 });
 
 test('coupons: inactive, unknown and used-up codes are refused', () => {

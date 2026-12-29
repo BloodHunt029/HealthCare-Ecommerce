@@ -13,7 +13,7 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { productSlug, slugify, LEGAL_PAGES } from '../src/routing.js';
-import { PUBLISHED_STATUS, deduplicateProducts, isPublished } from '../src/catalog.js';
+import { PUBLISHED_STATUS, deduplicateProducts, isPublished, withoutCost } from '../src/catalog.js';
 import { withProductBrand } from '../src/storeName.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -108,7 +108,7 @@ async function main() {
   if (products.length) {
     writeFileSync(path.join(distDir, 'catalog.json'), JSON.stringify({
       savedAt: live.savedAt,
-      products: products.map(({ _updated, ...p }) => withProductBrand(p))
+      products: products.map(({ _updated, ...p }) => withProductBrand(withoutCost(p)))
     }));
     console.log(`catalogue: saved ${products.length} published products to dist/catalog.json`);
   } else if (process.env.VERCEL || process.env.CI) {

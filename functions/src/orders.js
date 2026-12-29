@@ -90,14 +90,18 @@ export async function finalizeOrder(db, orderId, { paymentStatus, paymentFields 
 
     // ----- writes -----
     const shortfalls = [];
+    const stockTaken = {}; // what actually left stock, so cancelling puts back exactly that
     productSnaps.forEach((snap, i) => {
       const id = productIds[i];
       const qty = qtyByProduct.get(id);
       const base = snap.exists ? snap.data() : null;
       if (!base || typeof base.stock !== 'number') return; // deleted product or untracked stock
       if (qty > base.stock) shortfalls.push(`${base.title || id} (ordered ${qty}, had ${base.stock})`);
-      const newStock = Math.max(0, base.stock - qty);
-      tx.update(productRefs[i], { stock: newStock, changedAt: new Date() }); // changedAt: shoppers see the new stock
+      // Backorders may take stock below zero: the minus is what still has to be bought in
+      const taken = base.inventoryPolicy === 'continue' ? qty : Math.min(qty, Math.max(0, base.stock));
+      if (taken === 0) return;
+      stockTaken[id] = taken;
+      tx.update(productRefs[i], { stock: base.stock - taken, changedAt: new Date() }); // changedAt: shoppers see the new stock
     });
 
     if (discountsSnap) {
@@ -151,11 +155,44 @@ export async function finalizeOrder(db, orderId, { paymentStatus, paymentFields 
       paymentStatus,
       status: 'pending', // ready for fulfilment
       invoiceNumber,
+      stockTaken,
       finalizedAt: new Date().toISOString(),
       timeline
     };
     tx.update(orderRef, updates);
     return { order: { ...order, ...updates }, alreadyFinalized: false };
+  });
+}
+
+/**
+ * Cancel a confirmed storefront order and put its stock back, exactly once.
+ * Refunds are separate (refundRazorpayPayment). Returns { ok } or { error } with a reason for staff.
+ */
+export async function cancelConfirmedOrder(db, orderId, { by }) {
+  const orderRef = db.collection(ORDERS).doc(orderId);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(orderRef);
+    if (!snap.exists) return { error: 'Order not found.' };
+    const order = snap.data();
+    if (order.status === 'cancelled') return { error: 'This order is already cancelled.' };
+    if (!order.finalizedAt) return { error: 'This order is still waiting for payment. It is cancelled automatically if it stays unpaid.' };
+    if (['delivered', 'fulfilled'].includes(order.status)) return { error: 'This order was already delivered.' };
+
+    const taken = Object.entries(order.stockTaken || {});
+    const refs = taken.map(([id]) => db.collection(PRODUCTS).doc(id));
+    const products = refs.length ? await tx.getAll(...refs) : [];
+    products.forEach((p, i) => {
+      if (!p.exists || typeof p.data().stock !== 'number') return; // deleted, or stock no longer tracked
+      tx.update(refs[i], { stock: p.data().stock + taken[i][1], changedAt: new Date() });
+    });
+    tx.update(orderRef, {
+      status: 'cancelled',
+      stockTaken: {},
+      cancelledAt: new Date().toISOString(),
+      cancelledBy: by,
+      timeline: [...(order.timeline || []), { time: nowStamp(), text: `Order cancelled by ${by}. Stock returned.` }]
+    });
+    return { ok: true };
   });
 }
 

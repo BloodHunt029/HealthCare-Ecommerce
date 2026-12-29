@@ -16,6 +16,8 @@ export const DEFAULT_SHIPPING_FEE = 150;
 const toPaise = (rupees) => Math.round(Number(rupees) * 100);
 const toRupees = (paise) => Math.round(paise) / 100;
 
+const taxRate = (v) => (v !== '' && v != null && Number(v) >= 0 ? Number(v) : null);
+
 const isActiveCoupon = (d) => (d.active ?? d.isActive ?? false) === true;
 const couponType = (d) => d.discountType || d.type || 'percentage';
 
@@ -87,7 +89,7 @@ export function priceOrder({ items, products, discounts, settings, couponCode })
     if (['draft', 'archived'].includes(String(product.status || '').toLowerCase())) {
       throw new PricingError('failed-precondition', `"${product.title}" is no longer available.`);
     }
-    if (typeof product.stock === 'number' && qty > product.stock) {
+    if (typeof product.stock === 'number' && qty > product.stock && product.inventoryPolicy !== 'continue') {
       throw new PricingError('failed-precondition',
         product.stock > 0
           ? `Only ${product.stock} of "${product.title}" left in stock.`
@@ -113,7 +115,10 @@ export function priceOrder({ items, products, discounts, settings, couponCode })
       type: 'buy',
       qty: l.qty,
       price: toRupees(pricePaise),
-      lineTotal: toRupees(lineTotalPaise)
+      lineTotal: toRupees(lineTotalPaise),
+      // Kept with the order, so a later rate change doesn't alter its invoice
+      gstRate: taxRate(product.gstRate) ?? taxRate(settings?.taxRate),
+      hsnCode: String(product.hsnCode || '').trim() || null
     };
   });
 

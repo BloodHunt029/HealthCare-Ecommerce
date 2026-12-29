@@ -23,6 +23,7 @@ function CartLines({ lines, disabled = false }) {
             <div className="cart-line-title">{line.title}</div>
             {line.variant && <div className="cart-line-note">Size: {line.variant}</div>}
             <div className="cart-line-note">{formatPrice(line.price)} each</div>
+            {line.backorder && <div className="cart-line-note">On backorder: we will confirm the delivery date.</div>}
             {line.problem && <div className="field-error">{line.problem}</div>}
             <div className="cart-line-actions">
               <div className="qty-stepper">

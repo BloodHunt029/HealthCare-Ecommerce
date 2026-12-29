@@ -18,7 +18,7 @@ import { cleanupAbandonedOrders } from './src/cleanup.js';
 import { lookupOrderForTracking } from './src/tracking.js';
 import {
   ORDERS, loadProducts, loadStoreDoc, createOrderDoc, finalizeOrder,
-  findOrderByRazorpayOrderId, markPaymentFailed, publicOrderSummary, nowStamp
+  cancelConfirmedOrder, findOrderByRazorpayOrderId, markPaymentFailed, publicOrderSummary, nowStamp
 } from './src/orders.js';
 
 initializeApp();
@@ -260,21 +260,43 @@ export const razorpayWebhook = onRequest({ secrets: [RAZORPAY_WEBHOOK_SECRET] },
 });
 
 // ---------------------------------------------------------------------------
-// refundRazorpayPayment: staff only (Super Admin, Order/Support Agent).
+// Orders staff: Super Admin, Order/Support Agent
 // ---------------------------------------------------------------------------
-const REFUND_ROLES = ['Super Admin', 'Order/Support Agent'];
+const ORDER_ROLES = ['Super Admin', 'Order/Support Agent'];
+
+/** Email of the signed-in orders staff member; throws for anyone else. */
+async function requireOrderStaff(request, refusal) {
+  const token = request.auth?.token;
+  if (!token?.email || token.email_verified !== true) {
+    throw new HttpsError('unauthenticated', 'Sign in with a verified staff account.');
+  }
+  const snap = await db.collection('healthcare_staff').doc(token.email.toLowerCase()).get();
+  const staff = snap.exists ? snap.data() : null;
+  if (staff?.status !== 'approved' || !ORDER_ROLES.includes(staff.role)) {
+    throw new HttpsError('permission-denied', refusal);
+  }
+  return token.email;
+}
+
+// cancelOrder: cancels a confirmed storefront order and returns its stock
+export const cancelOrder = onCall({ ...appCheckOptions }, async (request) => {
+  try {
+    const by = await requireOrderStaff(request, 'Your role cannot cancel orders.');
+    const orderId = request.data?.orderId;
+    if (typeof orderId !== 'string' || !/^[A-Za-z0-9-]{3,60}$/.test(orderId)) throw new HttpsError('invalid-argument', 'Missing order number.');
+    const result = await cancelConfirmedOrder(db, orderId, { by });
+    if (result.error) throw new HttpsError('failed-precondition', result.error);
+    return result;
+  } catch (err) {
+    throw toHttpsError(err);
+  }
+});
+
+// refundRazorpayPayment
 
 export const refundRazorpayPayment = onCall({ secrets: [RAZORPAY_KEY_SECRET], ...appCheckOptions }, async (request) => {
   try {
-    const token = request.auth?.token;
-    if (!token?.email || token.email_verified !== true) {
-      throw new HttpsError('unauthenticated', 'Sign in with a verified staff account.');
-    }
-    const staffSnap = await db.collection('healthcare_staff').doc(token.email.toLowerCase()).get();
-    const staff = staffSnap.exists ? staffSnap.data() : null;
-    if (staff?.status !== 'approved' || !REFUND_ROLES.includes(staff.role)) {
-      throw new HttpsError('permission-denied', 'Your role cannot issue refunds.');
-    }
+    const email = await requireOrderStaff(request, 'Your role cannot issue refunds.');
 
     const { orderId, amount } = request.data || {};
     const orderRef = db.collection(ORDERS).doc(String(orderId || ''));
@@ -299,7 +321,7 @@ export const refundRazorpayPayment = onCall({ secrets: [RAZORPAY_KEY_SECRET], ..
       keyId, keySecret,
       paymentId: order.razorpayPaymentId,
       amountPaise,
-      notes: { orderId: order.id, by: token.email }
+      notes: { orderId: order.id, by: email }
     });
 
     const newRefunded = refundedPaise + amountPaise;
@@ -309,11 +331,11 @@ export const refundRazorpayPayment = onCall({ secrets: [RAZORPAY_KEY_SECRET], ..
       refundedPaise: newRefunded,
       refunds: FieldValue.arrayUnion({
         id: refund.id, amount: amountPaise / 100, status: refund.status || null,
-        at: new Date().toISOString(), by: token.email
+        at: new Date().toISOString(), by: email
       }),
       timeline: FieldValue.arrayUnion({
         time: nowStamp(),
-        text: `Refund of ₹${(amountPaise / 100).toLocaleString('en-IN')} sent to Razorpay (${refund.id}) by ${token.email}.`
+        text: `Refund of ₹${(amountPaise / 100).toLocaleString('en-IN')} sent to Razorpay (${refund.id}) by ${email}.`
       })
     });
 

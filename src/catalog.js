@@ -12,6 +12,12 @@ export const PUBLISHED_STATUS = 'Active';
 /** Can shoppers see and buy this product? Drafts, archived and unpriced products stay hidden. */
 export const isPublished = (p) => !!p && p.status === PUBLISHED_STATUS && Number(p.price) > 0;
 
+/** A product without what it cost the store: that lives in healthcare_product_costs, for staff only. */
+export const withoutCost = (product) => {
+  const { costPrice: _costPrice, ...rest } = product;
+  return rest;
+};
+
 // Two imports of the same product share a handle (or, without one, a title)
 export const getProductKey = (p) => {
   if (!p) return '';

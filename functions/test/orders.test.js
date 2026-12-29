@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeFirestore } from './fakeFirestore.js';
-import { loadProducts, createOrderDoc, finalizeOrder, findOrderByRazorpayOrderId, publicOrderSummary } from '../src/orders.js';
+import { loadProducts, createOrderDoc, finalizeOrder, cancelConfirmedOrder, findOrderByRazorpayOrderId, publicOrderSummary } from '../src/orders.js';
 import { financialYear } from '../src/pricing.js';
 
 const seed = () => new FakeFirestore({
@@ -94,6 +94,37 @@ test('finalizeOrder adds new customers, numbers invoices in sequence and flags s
   assert.equal(db.data(`healthcare_orders/${b.id}`).invoiceNumber, `INV/${financialYear()}/00002`);
   assert.equal(db.data(`healthcare_orders/${b.id}`).paymentStatus, 'pending');
   assert.equal(db.data('healthcare_store/aeon_customers').data.length, 2);
+});
+
+test('cancelling puts back exactly the stock that was taken, once', async () => {
+  const db = seed();
+  await db.collection('healthcare_products').doc('lamp').set({ id: 'lamp', title: 'Lamp', price: 500, stock: -1, inventoryPolicy: 'continue' });
+  // 5 beds ordered with 3 in stock; the lamp is on backorder; the walker has no tracked stock
+  const order = await createOrderDoc(db, baseOrder({ items: [{ id: 'bed', qty: 5 }, { id: 'lamp', qty: 2 }, { id: 'walker', qty: 1 }] }));
+  assert.match((await cancelConfirmedOrder(db, order.id, { by: 'a@b.c' })).error, /waiting for payment/);
+
+  await finalizeOrder(db, order.id, { paymentStatus: 'pending', timelineText: 'COD.' });
+  assert.equal(db.data('healthcare_products/bed').stock, 0);
+  assert.equal(db.data('healthcare_products/lamp').stock, -3);
+
+  assert.deepEqual(await cancelConfirmedOrder(db, order.id, { by: 'a@b.c' }), { ok: true });
+  assert.equal(db.data('healthcare_products/bed').stock, 3);
+  assert.equal(db.data('healthcare_products/lamp').stock, -1);
+  assert.equal(db.data('healthcare_products/walker').stock, undefined);
+  assert.equal(db.data(`healthcare_orders/${order.id}`).status, 'cancelled');
+
+  assert.match((await cancelConfirmedOrder(db, order.id, { by: 'a@b.c' })).error, /already cancelled/);
+  assert.equal(db.data('healthcare_products/bed').stock, 3);
+});
+
+test('delivered and unknown orders cannot be cancelled', async () => {
+  const db = seed();
+  const order = await createOrderDoc(db, baseOrder());
+  await finalizeOrder(db, order.id, { paymentStatus: 'paid', timelineText: 'Paid.' });
+  await db.collection('healthcare_orders').doc(order.id).update({ status: 'fulfilled' });
+  assert.match((await cancelConfirmedOrder(db, order.id, { by: 'x' })).error, /delivered/);
+  assert.match((await cancelConfirmedOrder(db, 'AC-1', { by: 'x' })).error, /not found/);
+  assert.equal(db.data('healthcare_products/bed').stock, 2);
 });
 
 test('findOrderByRazorpayOrderId and publicOrderSummary', async () => {

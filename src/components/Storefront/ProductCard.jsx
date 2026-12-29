@@ -3,7 +3,7 @@ import { ShoppingCart } from 'lucide-react';
 import { AppContext } from '../../context/AppContext';
 import { productSlug } from '../../routing';
 import { categoryLabel, discountPercent, formatPrice, imageUrl } from '../../catalog';
-import { maxQuantity } from '../../cart';
+import { canBackorder, maxQuantity } from '../../cart';
 
 export default function ProductCard({ product, onOpen }) {
   const { cart, addToCart, showToast } = useContext(AppContext);
@@ -41,7 +41,7 @@ export default function ProductCard({ product, onOpen }) {
         aria-label={soldOut ? `${product.title} is out of stock` : `Add ${product.title} to cart`}
         onClick={() => {
           if (inCart >= max) {
-            showToast(`All ${max} in stock are already in your cart`, 'info');
+            showToast(canBackorder(product) ? `At most ${max} per order` : `All ${max} in stock are already in your cart`, 'info');
             return;
           }
           addToCart({ id: product.id, title: product.title, price: product.price, type: 'buy', qty: 1, image: product.image });

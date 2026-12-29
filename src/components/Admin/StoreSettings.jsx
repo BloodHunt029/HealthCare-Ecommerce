@@ -645,7 +645,7 @@ export default function StoreSettings() {
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem' }}>
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label" style={{ fontWeight: '700' }}>GST / Tax Rate (%)</label>
+                  <label className="form-label" style={{ fontWeight: '700' }}>Default GST rate (%), for products without their own</label>
                   <input 
                     type="number" 
                     className="form-input" 

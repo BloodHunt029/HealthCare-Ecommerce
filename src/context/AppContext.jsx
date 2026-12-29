@@ -1,7 +1,7 @@
 import React, { createContext, useState, useEffect, useMemo, useRef } from 'react';
 import { buildOrderMessage, whatsappLink, whatsappNumber } from '../whatsappMessages';
-import { db, auth, serverTimestamp, doc, setDoc, getDoc, onSnapshot, collection, deleteDoc, onIdTokenChanged, signOut, query, where } from '../config/firebase';
-import { PUBLISHED_STATUS, isPublished, deduplicateProducts, applyChanges, allCopyIds } from '../catalog';
+import { db, auth, serverTimestamp, deleteField, doc, setDoc, getDoc, getDocs, writeBatch, onSnapshot, collection, deleteDoc, onIdTokenChanged, signOut, query, where } from '../config/firebase';
+import { PUBLISHED_STATUS, isPublished, withoutCost, deduplicateProducts, applyChanges, allCopyIds } from '../catalog';
 import { withStoreName, withProductBrand } from '../storeName';
 import { CheckCircle2, AlertTriangle, X, Info, HelpCircle } from 'lucide-react';
 
@@ -502,7 +502,7 @@ export const AppProvider = ({ children }) => {
     };
     const readDocs = (snap) => snap.docs.map(d => {
       const { changedAt: _changedAt, ...product } = d.data();
-      return withProductBrand({ ...product, id: d.id });
+      return withProductBrand({ ...(isStaff ? product : withoutCost(product)), id: d.id });
     });
     const cache = (list) => {
       try { localStorage.setItem(CATALOG_CACHE_KEY, JSON.stringify(list)); } catch (err) { console.warn('Catalogue not cached:', err); }
@@ -560,6 +560,44 @@ export const AppProvider = ({ children }) => {
       unsub();
     };
   }, [isStaff]);
+
+  // ---------- What products cost the store: a separate collection only catalogue staff can read ----------
+  const [productCosts, setProductCosts] = useState({});
+  const seesCosts = isSuperAdmin || userRole === 'Store/Catalog Manager';
+  useEffect(() => {
+    if (!db || !seesCosts) return;
+    let moved = false;
+    const unsub = onSnapshot(collection(db, 'healthcare_product_costs'), (snap) => {
+      const costs = Object.fromEntries(snap.docs.map(d => [d.id, d.data().costPrice]));
+      setProductCosts(costs);
+      if (moved || snap.metadata.fromCache) return;
+      moved = true;
+      moveCostsOutOfPublicProducts(costs).catch(err => console.error('Could not move cost prices out of the public products:', err));
+    }, (err) => console.warn('Cost price sync warning:', err));
+    return () => { unsub(); setProductCosts({}); };
+  }, [seesCosts]);
+
+  // Costs used to be stored on the public product documents. Each batch saves the private copy and
+  // removes the public one together, so a refused write loses nothing.
+  const moveCostsOutOfPublicProducts = async (saved) => {
+    const { docs } = await getDocs(query(collection(db, 'healthcare_products'), where('costPrice', '>=', 0)));
+    for (let i = 0; i < docs.length; i += 200) {
+      const batch = writeBatch(db);
+      docs.slice(i, i + 200).forEach(d => {
+        const { costPrice } = d.data();
+        if (costPrice > 0 && saved[d.id] === undefined) batch.set(doc(db, 'healthcare_product_costs', d.id), { costPrice });
+        batch.update(d.ref, { costPrice: deleteField() });
+      });
+      await batch.commit();
+    }
+  };
+
+  const saveCost = (id, costPrice) => {
+    if (!db || !(Number(costPrice) > 0)) return;
+    setDoc(doc(db, 'healthcare_product_costs', String(id)), { costPrice: Number(costPrice) }).catch(err => {
+      console.error(`Error saving the cost price of ${id}:`, err);
+    });
+  };
 
   // ---------- Customer profile and own orders (readable only by that customer, see firestore.rules) ----------
   useEffect(() => {
@@ -1150,7 +1188,7 @@ export const AppProvider = ({ children }) => {
     });
 
     if (db) {
-      setDoc(doc(db, 'healthcare_products', String(newId)), { ...newProduct, changedAt: serverTimestamp() }).catch(err => {
+      setDoc(doc(db, 'healthcare_products', String(newId)), { ...withoutCost(newProduct), changedAt: serverTimestamp() }).catch(err => {
         console.error(`Error adding product ${newId} to Firestore:`, err);
       });
     }
@@ -1165,7 +1203,7 @@ export const AppProvider = ({ children }) => {
     });
 
     if (db) {
-      setDoc(doc(db, 'healthcare_products', prodId), { ...updatedProd, changedAt: serverTimestamp() }, { merge: true }).catch(err => {
+      setDoc(doc(db, 'healthcare_products', prodId), { ...withoutCost(updatedProd), changedAt: serverTimestamp() }, { merge: true }).catch(err => {
         console.error(`Error updating product ${prodId} in Firestore:`, err);
       });
     }
@@ -1179,7 +1217,7 @@ export const AppProvider = ({ children }) => {
     if (db) {
       updatedProductsList.forEach(prod => {
         if (prod && prod.id) {
-          setDoc(doc(db, 'healthcare_products', String(prod.id)), { ...prod, changedAt: serverTimestamp() }, { merge: true }).catch(err => {
+          setDoc(doc(db, 'healthcare_products', String(prod.id)), { ...withoutCost(prod), changedAt: serverTimestamp() }, { merge: true }).catch(err => {
             console.error(`Error updating product ${prod.id} in Firestore batch:`, err);
           });
         }
@@ -1204,6 +1242,23 @@ export const AppProvider = ({ children }) => {
         });
       });
     }
+  };
+
+  /** Set stock and the backorder choice from a CSV, and nothing else. Returns how many products changed. */
+  const updateStockFromImport = (rows) => {
+    const byHandle = new Map(rows.filter(r => r.handle).map(r => [String(r.handle).toLowerCase().trim(), r]));
+    const changes = new Map();
+    products.forEach(p => {
+      const row = byHandle.get(String(p.handle || '').toLowerCase().trim());
+      if (row && (p.stock !== row.stock || p.inventoryPolicy !== row.inventoryPolicy)) {
+        changes.set(p.id, { stock: row.stock, inventoryPolicy: row.inventoryPolicy });
+      }
+    });
+    setProducts(prev => prev.map(p => (changes.has(p.id) ? { ...p, ...changes.get(p.id) } : p)));
+    if (!db) return Promise.resolve(changes.size);
+    return Promise.all([...changes].map(([id, change]) =>
+      setDoc(doc(db, 'healthcare_products', String(id)), { ...change, changedAt: serverTimestamp() }, { merge: true })
+    )).then(() => changes.size);
   };
 
   const importProducts = (newProductsList) => {
@@ -1234,7 +1289,8 @@ export const AppProvider = ({ children }) => {
 
       if (db) {
         toWrite.forEach(prod => {
-          setDoc(doc(db, 'healthcare_products', String(prod.id)), { ...prod, changedAt: serverTimestamp() }, { merge: true }).catch(err => {
+          saveCost(prod.id, prod.costPrice);
+          setDoc(doc(db, 'healthcare_products', String(prod.id)), { ...withoutCost(prod), changedAt: serverTimestamp() }, { merge: true }).catch(err => {
             console.error(`Error importing product ${prod.id} to Firestore:`, err);
           });
         });
@@ -1367,7 +1423,7 @@ export const AppProvider = ({ children }) => {
 
   return (
     <AppContext.Provider value={{
-      products, setProducts, addProduct, updateProduct, updateProductsBatch, deleteProduct, importProducts, storeProducts, productsLoaded, catalogSettled,
+      products, setProducts, addProduct, updateProduct, updateProductsBatch, deleteProduct, importProducts, updateStockFromImport, productCosts, storeProducts, productsLoaded, catalogSettled,
       customers, setCustomers: setCustomersSaved, resetCustomers,
       orders, setOrders: setOrdersSaved, createOrder, recordPlacedOrder, updateOrderStatus, updatePaymentStatus, resetOrders,
       discounts, setDiscounts: setDiscountsSaved, addDiscount, toggleDiscountActive, resetDiscounts,

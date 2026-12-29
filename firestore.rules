@@ -79,6 +79,11 @@ service cloud.firestore {
       allow write: if hasRole(['Super Admin', 'Store/Catalog Manager']);
     }
 
+    // ---------- what products cost the store: never public ----------
+    match /healthcare_product_costs/{productId} {
+      allow read, write: if hasRole(['Super Admin', 'Store/Catalog Manager']);
+    }
+
     // ---------- orders (one document per order) ----------
     // Storefront orders are created only by the placeOrder Cloud Function (Admin SDK, which
     // bypasses these rules) after it reprices the cart. Browsers cannot create orders directly.

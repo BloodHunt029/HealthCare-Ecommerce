@@ -1,5 +1,6 @@
 import React, { useContext, useState } from 'react';
 import { AppContext } from '../../context/AppContext';
+import { canBackorder } from '../../cart';
 import { 
   Plus, Edit2, Trash2, Search, Eye, Save, ArrowLeft, Upload, Download, FileText, CheckCircle,
   Settings, HelpCircle, Check, Sparkles, Bold, Italic, Underline, 
@@ -7,7 +8,7 @@ import {
 } from 'lucide-react';
 
 export default function Products() {
-  const { products, addProduct, updateProduct, deleteProduct, importProducts, storeSettings, layout, showConfirm, showToast } = useContext(AppContext);
+  const { products, addProduct, updateProduct, deleteProduct, importProducts, updateStockFromImport, productCosts, storeSettings, layout, showConfirm, showToast } = useContext(AppContext);
   
   // Navigation & list filters
   const [selectedProductId, setSelectedProductId] = useState('');
@@ -32,6 +33,8 @@ export default function Products() {
 
   const [price, setPrice] = useState(0);
   const [mrp, setMrp] = useState(0);
+  const [gstRate, setGstRate] = useState(''); // empty: the store's default rate
+  const [hsnCode, setHsnCode] = useState('');
   const [offerTag, setOfferTag] = useState('');
   
   // Multiple images state array
@@ -77,7 +80,7 @@ export default function Products() {
     setBrand(prod.brand || 'AyuMedCare');
     setSku(prod.sku || `AC${prod.id ? String(prod.id).replace(/\D/g, '') || '9983' : '9983'}`);
     setBarcode(prod.barcode || '');
-    setAllowBackorder(Boolean(prod.allowBackorder));
+    setAllowBackorder(canBackorder(prod));
 
     // Convert specs object array or text to copy-pasteable format
     setSpecificationsText(
@@ -87,6 +90,8 @@ export default function Products() {
 
     setPrice(prod.price);
     setMrp(prod.mrp || prod.price);
+    setGstRate(prod.gstRate ?? '');
+    setHsnCode(prod.hsnCode || '');
     setOfferTag(prod.offerTag || '');
     
     // Load multiple images or fallback to single image array
@@ -109,7 +114,7 @@ export default function Products() {
     setSeoSlug(prod.seo?.slug || prod.title.toLowerCase().replace(/ /g, '-').replace(/[^\w-]/g, ''));
     setImageAlt(prod.seo?.imageAlt || prod.title);
 
-    setStatus(prod.stock > 0 || prod.allowBackorder ? 'Active' : 'Draft');
+    setStatus(prod.status || (prod.stock > 0 || canBackorder(prod) ? 'Active' : 'Draft'));
     setVendor(prod.brand || 'AyuMedCare');
     setProductType(prod.productType || 'None');
   };
@@ -129,6 +134,8 @@ export default function Products() {
 
     setPrice(0);
     setMrp(0);
+    setGstRate('');
+    setHsnCode('');
     setOfferTag('');
     setImages(['https://images.unsplash.com/photo-1581594693702-fbdc51b2763b?w=600']);
     setStock(10);
@@ -187,7 +194,7 @@ export default function Products() {
       brand,
       sku: sku || `AC${Math.floor(1000 + Math.random() * 9000)}`,
       barcode: barcode || '',
-      allowBackorder: Boolean(allowBackorder),
+      inventoryPolicy: allowBackorder ? 'continue' : 'deny',
       specificationsText: specificationsText || '',
       specifications: specificationsText 
         ? specificationsText.split('\n').filter(l => l.trim()).map(line => {
@@ -202,6 +209,8 @@ export default function Products() {
       productType: productType || 'None',
       price: Number(price),
       mrp: Number(mrp) || Number(price),
+      gstRate: gstRate === '' ? null : Number(gstRate),
+      hsnCode: hsnCode.trim(),
       offerTag: offerTag ? offerTag.trim() : '',
       
       // Save primary image and complete images array
@@ -246,6 +255,7 @@ export default function Products() {
   const [importFile, setImportFile] = useState(null);
   const [importedParsedRows, setImportedParsedRows] = useState([]);
   const [importStatusMsg, setImportStatusMsg] = useState('');
+  const [importHasStock, setImportHasStock] = useState(false); // the file has stock and backorder columns
 
   // Official Shopify CSV Template Column Headers
   const SHOPIFY_CSV_HEADERS = [
@@ -323,11 +333,12 @@ export default function Products() {
       row[9] = escapeCsvVal('Default Title');
       row[17] = escapeCsvVal(p.sku || `AC${Math.floor(1000 + Math.random() * 9000)}`);
       row[20] = escapeCsvVal(p.stock !== undefined ? p.stock : 10);
+      row[21] = escapeCsvVal(canBackorder(p) ? 'continue' : 'deny');
       row[23] = escapeCsvVal(p.price || 0);
       row[24] = escapeCsvVal(p.mrp || 0);
       row[31] = escapeCsvVal(p.barcode || '');
       row[32] = escapeCsvVal(Array.isArray(p.images) ? p.images[0] : (p.image || ''));
-      row[89] = escapeCsvVal(p.costPrice || 0);
+      row[89] = escapeCsvVal(productCosts[p.id] ?? p.costPrice ?? 0);
       row[90] = escapeCsvVal(p.status ? p.status.toLowerCase() : 'active');
 
       csvStr += row.join(',') + '\r\n';
@@ -451,12 +462,15 @@ export default function Products() {
         const catIdx = findColIdx(['product category', 'type', 'category']);
         const skuIdx = findColIdx(['variant sku', 'sku']);
         const qtyIdx = findColIdx(['variant inventory qty', 'inventory qty', 'stock']);
+        const policyIdx = findColIdx(['variant inventory policy', 'inventory policy']);
         const priceIdx = findColIdx(['variant price', 'price']);
         const mrpIdx = findColIdx(['variant compare at price', 'compare at price', 'mrp']);
         const barcodeIdx = findColIdx(['variant barcode', 'barcode']);
         const imgIdx = findColIdx(['image src', 'image', 'variant image']);
         const costIdx = findColIdx(['cost per item', 'cost']);
         const statusIdx = findColIdx(['status']);
+
+        setImportHasStock(handleIdx !== -1 && qtyIdx !== -1 && policyIdx !== -1);
 
         const parsedProducts = [];
         for (let i = 1; i < rows.length; i++) {
@@ -468,7 +482,8 @@ export default function Products() {
           const rawPrice = priceIdx !== -1 ? parseFloat(r[priceIdx]) || 0 : 0;
           const rawMrp = mrpIdx !== -1 ? parseFloat(r[mrpIdx]) || Math.round(rawPrice * 1.2) : Math.round(rawPrice * 1.2);
           const rawCost = costIdx !== -1 ? parseFloat(r[costIdx]) || 0 : 0;
-          const rawQty = qtyIdx !== -1 ? parseInt(r[qtyIdx], 10) || 10 : 10;
+          const parsedQty = qtyIdx !== -1 ? parseInt(r[qtyIdx], 10) : NaN;
+          const rawQty = Number.isNaN(parsedQty) ? 0 : parsedQty; // unknown stock is not sold
           const rawImage = imgIdx !== -1 && r[imgIdx] ? r[imgIdx] : 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?w=600';
           const rawCategory = catIdx !== -1 && r[catIdx] ? r[catIdx] : 'Home Care';
           const rawVendor = vendorIdx !== -1 && r[vendorIdx] ? r[vendorIdx] : 'AyuMedCare';
@@ -494,7 +509,7 @@ export default function Products() {
             image: rawImage,
             rating: 4.8,
             reviewsCount: 12,
-            allowBackorder: true,
+            inventoryPolicy: policyIdx !== -1 && String(r[policyIdx]).toLowerCase().trim() === 'continue' ? 'continue' : 'deny',
             specificationsText: '• High clinical grade durability\n• Certified patient safety'
           });
         }
@@ -507,6 +522,27 @@ export default function Products() {
       }
     };
     reader.readAsText(file);
+  };
+
+  // Only stock and the backorder choice: descriptions, prices and photos stay as they are
+  const handleUpdateStockOnly = () => {
+    showConfirm(
+      'Update stock and backorders',
+      `Set the stock and the "continue selling when out of stock" choice of products in this file? Current stock numbers are replaced by the file's, so use a recent export.`,
+      async () => {
+        try {
+          const count = await updateStockFromImport(importedParsedRows);
+          showToast(`Stock and backorders updated for ${count} products.`);
+          setIsImportModalOpen(false);
+          setImportFile(null);
+          setImportedParsedRows([]);
+          setImportStatusMsg('');
+        } catch (err) {
+          showToast(`Error: not every product was updated (${err.code || err.message}).`, 'error', 7000);
+        }
+      },
+      'Update stock'
+    );
   };
 
   // Confirm and Execute Import into AppContext & Firestore
@@ -657,11 +693,11 @@ export default function Products() {
                         <span style={{ 
                           fontWeight: '700', 
                           color: p.stock <= p.lowStockThreshold 
-                            ? (p.allowBackorder ? 'hsl(var(--primary))' : 'hsl(var(--destructive))') 
+                            ? (canBackorder(p) ? 'hsl(var(--primary))' : 'hsl(var(--destructive))') 
                             : 'hsl(var(--success))'
                         }}>
                           {p.stock} units
-                          {p.allowBackorder && <span style={{ display: 'block', fontSize: '0.7rem', color: '#2563eb' }}>[Backorders Allowed]</span>}
+                          {canBackorder(p) && <span style={{ display: 'block', fontSize: '0.7rem', color: '#2563eb' }}>[Backorders Allowed]</span>}
                         </span>
                       </td>
                       <td>
@@ -916,6 +952,18 @@ export default function Products() {
                       />
                       <span style={{ position: 'absolute', right: '0.75rem', top: '50%', transform: 'translateY(-50%)', fontSize: '0.85rem', color: '#64748b', fontWeight: 'bold' }}>%</span>
                     </div>
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1.25rem' }}>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label className="form-label" htmlFor="productGstRate" style={{ fontWeight: '700' }}>GST rate (%), included in the price</label>
+                    <input id="productGstRate" type="number" min="0" max="100" step="0.01" className="form-input" value={gstRate}
+                      placeholder={`Store default: ${storeSettings?.taxRate ?? 0}`} onChange={(e) => setGstRate(e.target.value)} />
+                  </div>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label className="form-label" htmlFor="productHsn" style={{ fontWeight: '700' }}>HSN code</label>
+                    <input id="productHsn" type="text" className="form-input" value={hsnCode} placeholder="Printed on GST invoices" onChange={(e) => setHsnCode(e.target.value)} />
                   </div>
                 </div>
 
@@ -1332,6 +1380,10 @@ export default function Products() {
 
               <div style={{ display: 'flex', gap: '0.75rem' }}>
                 <button className="btn btn-outline" onClick={() => setIsImportModalOpen(false)}>Cancel</button>
+                <button className="btn btn-outline" onClick={handleUpdateStockOnly} disabled={importedParsedRows.length === 0 || !importHasStock}
+                  title={importHasStock ? undefined : 'The file needs Handle, Variant Inventory Qty and Variant Inventory Policy columns'}>
+                  Update stock and backorders only
+                </button>
                 <button 
                   className="btn btn-primary" 
                   onClick={handleExecuteImport}
