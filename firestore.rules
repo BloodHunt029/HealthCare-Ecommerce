@@ -67,8 +67,8 @@ service cloud.firestore {
     // ---------- shared store documents ----------
     match /healthcare_store/{key} {
       // Catalog, content, layout and public settings are readable by everyone.
-      // Orders, customers and leads are staff-only.
-      allow read: if key in ['aeon_products', 'aeon_discounts', 'aeon_faqs', 'aeon_blogs', 'aeon_settings', 'aeon_layout']
+      // Orders, customers, leads and the old product list (it holds cost prices) are staff-only.
+      allow read: if key in ['aeon_discounts', 'aeon_faqs', 'aeon_blogs', 'aeon_settings', 'aeon_layout']
                   || isStaff();
       allow write: if canWriteStoreKey(key);
     }
