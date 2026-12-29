@@ -1,4 +1,7 @@
-import { DEPARTMENTS, departmentsNamed } from './departments.js';
+import { DEPARTMENTS } from './departments.js';
+import { findCollection, slugify, storeCollections } from './collections.js';
+
+export { slugify };
 
 // URL scheme for the storefront. Plain JS (no React) so the sitemap script can use it too.
 //
@@ -13,23 +16,10 @@ import { DEPARTMENTS, departmentsNamed } from './departments.js';
 //   /pages/:page             legal pages (terms, privacy, refund-policy, shipping-policy)
 //   /admin                   staff panel (handled separately in App.jsx)
 
-export const slugify = (s) => String(s || '')
-  .toLowerCase()
-  .normalize('NFKD')
-  .replace(/[\u0300-\u036f]/g, '')
-  .replace(/&/g, ' and ')
-  .replace(/[^a-z0-9]+/g, '-')
-  .replace(/(^-|-$)/g, '');
-
 export const productSlug = (p) => String(p?.seo?.slug || p?.handle || p?.id || '');
 
-// A collection's URL handle: its department's if it is one, the admin-set slug if there is one, else derived from its name
-export const collectionSlug = (name, layout) => {
-  const departments = departmentsNamed(name);
-  if (departments.length === 1) return slugify(departments[0]);
-  const item = (layout?.collectionsList || []).find(c => String(c?.name || '').toLowerCase() === String(name || '').toLowerCase());
-  return item?.slug || slugify(name);
-};
+// A collection's URL handle: the one set in the admin, else derived from its name
+export const collectionSlug = (name, layout) => findCollection(name, layout)?.slug || slugify(name);
 
 export const LEGAL_PAGES = {
   terms: 'Terms & Conditions',
@@ -82,6 +72,7 @@ export function findProductBySlug(products, slug) {
   if (!slug || !Array.isArray(products)) return null;
   const s = String(slug).toLowerCase();
   return products.find(p => productSlug(p).toLowerCase() === s)
+    || products.find(p => String(p?.handle || '').toLowerCase() === s) // its address before staff changed it
     || products.find(p => String(p?.id).toLowerCase() === s)
     || products.find(p => slugify(p?.title) === s)
     || null;
@@ -91,14 +82,14 @@ export function findProductBySlug(products, slug) {
 export function findCategoryBySlug(slug, products, layout) {
   if (!slug) return null;
   const s = String(slug).toLowerCase();
-  const names = new Set();
+  const collections = storeCollections(layout);
+  // Addresses a collection had before still open it
+  const collection = collections.find(c => c.slug === s) || collections.find(c => c.oldSlugs.includes(s))
+    || collections.find(c => c.department && slugify(c.department) === s);
+  if (collection) return collection.name;
   const department = DEPARTMENTS.find(d => slugify(d.name) === s);
   if (department) return department.name;
-  (layout?.collectionsList || []).forEach(c => {
-    if (c?.slug && String(c.slug).toLowerCase() === s) names.add(c.name);
-  });
-  if (names.size) return [...names][0];
-  (layout?.collectionsList || []).forEach(c => c?.name && names.add(c.name));
+  const names = new Set(collections.map(c => c.name));
   (layout?.navigationTabs || []).forEach(t => t?.collection && names.add(t.collection));
   (products || []).forEach(p => {
     if (p?.category) names.add(p.category);

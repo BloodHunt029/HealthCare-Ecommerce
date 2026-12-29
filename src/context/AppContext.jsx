@@ -3,6 +3,7 @@ import { buildOrderMessage, whatsappLink, whatsappNumber } from '../whatsappMess
 import { db, auth, serverTimestamp, deleteField, doc, setDoc, getDoc, getDocs, writeBatch, onSnapshot, collection, deleteDoc, onIdTokenChanged, signOut, query, where } from '../config/firebase';
 import { PUBLISHED_STATUS, isPublished, withoutCost, deduplicateProducts, applyChanges, allCopyIds } from '../catalog';
 import { withStoreName, withProductBrand } from '../storeName';
+import { changedFields, layoutFromSettings } from '../storeSettings';
 import { CheckCircle2, AlertTriangle, X, Info, HelpCircle } from 'lucide-react';
 
 export const AppContext = createContext();
@@ -338,42 +339,73 @@ export const AppProvider = ({ children }) => {
 
   const isInitialSyncDone = useRef(false);
 
-  // Save to localStorage, and to Firestore when a staff member is signed in.
-  // Storefront visitors never write shared documents (the security rules reject it anyway).
-  const saveKey = (key, data) => {
-    const isSettings = key === 'aeon_settings';
-    const publicData = isSettings ? stripSecrets(data) : data;
-
+  const saveLocally = (key, data) => {
     try {
-      localStorage.setItem(key, JSON.stringify(publicData));
+      localStorage.setItem(key, JSON.stringify(data));
     } catch (e) {
       console.warn(`LocalStorage save notice for ${key}:`, e);
     }
-
-    if (!db || !isStaffRef.current) return;
-
-    setDoc(doc(db, 'healthcare_store', key), { data: publicData, updatedAt: new Date().toISOString() }).catch((err) => {
-      console.error(`Firestore save error for ${key}:`, err);
-    });
-
-    // Payment / SMS secrets go to the private, Super-Admin-only document
-    if (isSettings) {
-      const secrets = pickSecrets(data);
-      if (Object.keys(secrets).length > 0) {
-        setDoc(doc(db, ...SECRETS_DOC), { ...secrets, updatedAt: new Date().toISOString() }, { merge: true }).catch((err) => {
-          console.error('Firestore save error for private settings:', err);
-        });
-      }
-    }
   };
 
-  // Wrap a state setter so every change is also persisted (localStorage + Firestore)
-  const persisted = (setter, key) => (updater) => {
-    setter(prev => {
-      const next = typeof updater === 'function' ? updater(prev) : updater;
-      saveKey(key, next);
-      return next;
+  /**
+   * Runs a database write and resolves to true once the server has accepted it. Otherwise tells the
+   * person what went wrong and resolves to false, so screens only say "saved" when it is.
+   */
+  const confirmSaved = (write) => new Promise(resolve => {
+    const slow = setTimeout(() => {
+      showToast('Error: not saved yet. Check your internet connection and keep this page open.', 'error', 8000);
+      resolve(false);
+    }, 20000);
+    (async () => write())().then(() => resolve(true), (err) => {
+      console.error('Firestore save error:', err);
+      const reason = err.code === 'permission-denied' ? 'your staff role is not allowed to change this'
+        : /exceeds the maximum|too large|longer than/i.test(err.message) ? 'the pictures are too large; use fewer or smaller ones'
+          : err.code === 'resource-exhausted' ? "the database's free daily limit is used up; try again tomorrow"
+            : err.code || err.message;
+      showToast(`Error: not saved, ${reason}.`, 'error', 8000);
+      resolve(false);
+    }).finally(() => clearTimeout(slow));
+  });
+
+  // Save to localStorage, and to Firestore when a staff member is signed in.
+  // Storefront visitors never write shared documents (the security rules reject it anyway).
+  // `fields`: save only these entries of the document, so changes other staff made meanwhile stay.
+  const saveKey = (key, data, fields = null) => {
+    const isSettings = key === 'aeon_settings';
+    const publicData = isSettings ? stripSecrets(data) : data;
+    saveLocally(key, publicData);
+    if (!db || !isStaffRef.current) return Promise.resolve(true);
+
+    return confirmSaved(async () => {
+      const updatedAt = new Date().toISOString();
+      const names = fields?.filter(f => !(isSettings && SECRET_FIELDS.includes(f)));
+      const writes = [];
+      if (!names) writes.push(setDoc(doc(db, 'healthcare_store', key), { data: publicData, updatedAt }));
+      else if (names.length) {
+        const changed = Object.fromEntries(names.map(f => [f, publicData[f]]));
+        writes.push(setDoc(doc(db, 'healthcare_store', key), { data: changed, updatedAt }, { mergeFields: [...names.map(f => `data.${f}`), 'updatedAt'] }));
+      }
+      // Payment / SMS secrets go to the private, Super-Admin-only document
+      const secrets = isSettings ? pickSecrets(fields ? Object.fromEntries(fields.map(f => [f, data[f]])) : data) : {};
+      if (Object.keys(secrets).length) writes.push(setDoc(doc(db, ...SECRETS_DOC), { ...secrets, updatedAt }, { merge: true }));
+      await Promise.all(writes);
     });
+  };
+
+  // What each shared document holds right now, so two changes in a row both count
+  const latest = useRef({});
+  latest.current = {
+    aeon_orders: orders, aeon_customers: customers, aeon_discounts: discounts, aeon_faqs: faqs, aeon_blogs: blogs, aeon_leads: leads,
+    aeon_settings: storeSettings, aeon_layout: layout, products
+  };
+
+  // Wrap a state setter so every change is also persisted (localStorage + Firestore).
+  // The returned promise says whether it was saved.
+  const persisted = (setter, key) => (updater) => {
+    const next = typeof updater === 'function' ? updater(latest.current[key]) : updater;
+    latest.current[key] = next;
+    setter(next);
+    return saveKey(key, next);
   };
   const setOrdersSaved = persisted(setOrders, 'aeon_orders');
   const setCustomersSaved = persisted(setCustomers, 'aeon_customers');
@@ -826,33 +858,26 @@ export const AppProvider = ({ children }) => {
       .catch(err => showToast(`Error: could not revoke ${norm} (${err.code || err.message}).`, 'error'));
   };
 
-  const updateStoreSettings = (newSettings) => {
-    setStoreSettings(prev => {
-      const updated = { ...prev, ...newSettings };
-      setLayout(lPrev => {
-        const mergedL = {
-          ...lPrev,
-          logoText: updated.storeName || lPrev.logoText,
-          heroTitle: updated.slogan ? updated.slogan : lPrev.heroTitle,
-          footerText: updated.slogan ? `${updated.slogan} Premier home healthcare, clinical devices & medical equipment supply in ${updated.city || 'Chennai'}.` : lPrev.footerText,
-          footerContactAddress: `${updated.storeName || 'AyuMedCare'}, ${updated.addressLine1 || ''}${updated.addressLine2 ? ', ' + updated.addressLine2 : ''}, ${updated.city || ''}, ${updated.state || ''} ${updated.pincode || ''}`.trim(),
-          footerContactPhone: updated.storePhone || lPrev.footerContactPhone,
-          footerContactEmail: updated.storeEmail || lPrev.footerContactEmail
-        };
-        saveKey('aeon_layout', mergedL);
-        return mergedL;
-      });
-      saveKey('aeon_settings', updated);
-      return updated;
-    });
+  /** Save some layout fields. Resolves to true once they are saved. */
+  const updateLayout = (newLayout) => {
+    const changes = changedFields(latest.current.aeon_layout, newLayout);
+    if (!Object.keys(changes).length) return Promise.resolve(true);
+    const updated = { ...latest.current.aeon_layout, ...changes };
+    latest.current.aeon_layout = updated;
+    setLayout(updated);
+    return saveKey('aeon_layout', updated, Object.keys(changes));
   };
 
-  const updateLayout = (newLayout) => {
-    setLayout(prev => {
-      const updated = { ...prev, ...newLayout };
-      saveKey('aeon_layout', updated);
-      return updated;
-    });
+  /** Save some settings, and the footer, logo or headline text that shows them. Resolves to true once saved. */
+  const updateStoreSettings = async (newSettings) => {
+    const before = latest.current.aeon_settings;
+    const changes = changedFields(before, newSettings);
+    if (!Object.keys(changes).length) return true;
+    const updated = { ...before, ...changes };
+    latest.current.aeon_settings = updated;
+    setStoreSettings(updated);
+    if (!await saveKey('aeon_settings', updated, Object.keys(changes))) return false;
+    return updateLayout(layoutFromSettings(before, updated, latest.current.aeon_layout));
   };
 
   const resetLayout = () => {
@@ -1030,8 +1055,7 @@ export const AppProvider = ({ children }) => {
       usageCount: 0,
       active: discData.active ?? discData.isActive ?? true
     };
-    setDiscountsSaved(prev => [newDiscount, ...prev]);
-    return true;
+    return setDiscountsSaved(prev => [newDiscount, ...prev]);
   };
 
   const toggleDiscountActive = (codeOrId) => {
@@ -1133,7 +1157,7 @@ export const AppProvider = ({ children }) => {
 
   // Apply a change to one order, then persist it (array doc + its own order doc)
   const patchOrder = (orderId, makeChanges) => {
-    setOrdersSaved(prev => prev.map(o => {
+    return setOrdersSaved(prev => prev.map(o => {
       if (o.id !== orderId) return o;
       const updated = { ...o, ...makeChanges(o) };
       saveOrderDoc(updated);
@@ -1179,125 +1203,75 @@ export const AppProvider = ({ children }) => {
   };
 
   // Product CRUD & Batch Import Actions (Individual Documents in healthcare_products Firestore Collection)
-  const addProduct = (prodData) => {
-    const newId = prodData.id || `p_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-    const newProduct = { ...prodData, id: newId };
-
-    setProducts(prev => {
-      return [newProduct, ...prev.filter(p => p.id !== newId)];
-    });
-
-    if (db) {
-      setDoc(doc(db, 'healthcare_products', String(newId)), { ...withoutCost(newProduct), changedAt: serverTimestamp() }).catch(err => {
-        console.error(`Error adding product ${newId} to Firestore:`, err);
-      });
-    }
-  };
-
-  const updateProduct = (updatedProd) => {
-    if (!updatedProd || !updatedProd.id) return;
-    const prodId = String(updatedProd.id);
-
-    setProducts(prev => {
-      return prev.map(p => String(p.id) === prodId ? { ...p, ...updatedProd } : p);
-    });
-
-    if (db) {
-      setDoc(doc(db, 'healthcare_products', prodId), { ...withoutCost(updatedProd), changedAt: serverTimestamp() }, { merge: true }).catch(err => {
-        console.error(`Error updating product ${prodId} in Firestore:`, err);
-      });
-    }
-  };
-
-  const updateProductsBatch = (updatedProductsList) => {
-    if (!Array.isArray(updatedProductsList)) return;
-
-    setProducts(updatedProductsList);
-
-    if (db) {
-      updatedProductsList.forEach(prod => {
-        if (prod && prod.id) {
-          setDoc(doc(db, 'healthcare_products', String(prod.id)), { ...withoutCost(prod), changedAt: serverTimestamp() }, { merge: true }).catch(err => {
-            console.error(`Error updating product ${prod.id} in Firestore batch:`, err);
-          });
-        }
-      });
-    }
-  };
-
-  const deleteProduct = (id) => {
-    if (!id) return;
-    const prodId = String(id);
-
-    setProducts(prev => {
-      return prev.filter(p => String(p.id) !== prodId);
-    });
-
-    if (db) {
-      // Marked, not removed: shoppers have to be told it is gone (see src/catalog.js).
-      // Duplicate copies too, otherwise the product would come back.
-      allCopyIds(storedProductsRef.current, prodId).forEach(copyId => {
-        setDoc(doc(db, 'healthcare_products', copyId), { deleted: true, status: 'Archived', changedAt: serverTimestamp() }, { merge: true }).catch(err => {
-          console.error(`Error deleting product ${copyId} from Firestore:`, err);
+  // Every write sets changedAt (see src/catalog.js), at most 400 products per batch.
+  const writeProducts = (writes) => {
+    if (!db || !writes.length) return Promise.resolve(true);
+    return confirmSaved(async () => {
+      for (let i = 0; i < writes.length; i += 400) {
+        const batch = writeBatch(db);
+        writes.slice(i, i + 400).forEach(({ id, merge = true, ...fields }) => {
+          batch.set(doc(db, 'healthcare_products', String(id)), { ...withoutCost(fields), changedAt: serverTimestamp() }, { merge });
         });
-      });
-    }
-  };
-
-  /** Set stock and the backorder choice from a CSV, and nothing else. Returns how many products changed. */
-  const updateStockFromImport = (rows) => {
-    const byHandle = new Map(rows.filter(r => r.handle).map(r => [String(r.handle).toLowerCase().trim(), r]));
-    const changes = new Map();
-    products.forEach(p => {
-      const row = byHandle.get(String(p.handle || '').toLowerCase().trim());
-      if (row && (p.stock !== row.stock || p.inventoryPolicy !== row.inventoryPolicy)) {
-        changes.set(p.id, { stock: row.stock, inventoryPolicy: row.inventoryPolicy });
+        await batch.commit();
       }
     });
-    setProducts(prev => prev.map(p => (changes.has(p.id) ? { ...p, ...changes.get(p.id) } : p)));
-    if (!db) return Promise.resolve(changes.size);
-    return Promise.all([...changes].map(([id, change]) =>
-      setDoc(doc(db, 'healthcare_products', String(id)), { ...change, changedAt: serverTimestamp() }, { merge: true })
-    )).then(() => changes.size);
+  };
+  const showProducts = (list) => {
+    latest.current.products = list;
+    setProducts(list);
+  };
+  const newProductId = () => `p_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+
+  // These resolve to true once the products are saved
+
+  const addProduct = (prodData) => {
+    const newProduct = { ...prodData, id: prodData.id || newProductId() };
+    showProducts([newProduct, ...latest.current.products.filter(p => p.id !== newProduct.id)]);
+    return writeProducts([{ ...newProduct, merge: false }]);
+  };
+
+  /** Change some fields of some products: [{ id, ...fields }]. Only those products and fields are written. */
+  const updateProducts = (changes) => {
+    const byId = new Map(changes.map(c => [String(c.id), c]));
+    showProducts(latest.current.products.map(p => (byId.has(String(p.id)) ? { ...p, ...byId.get(String(p.id)) } : p)));
+    return writeProducts(changes);
+  };
+  const updateProduct = (change) => updateProducts([change]);
+
+  const deleteProduct = (id) => {
+    const prodId = String(id);
+    showProducts(latest.current.products.filter(p => String(p.id) !== prodId));
+    // Marked, not removed: shoppers have to be told it is gone (see src/catalog.js).
+    // Duplicate copies too, otherwise the product would come back.
+    return writeProducts(allCopyIds(storedProductsRef.current, prodId).map(copyId => ({ id: copyId, deleted: true, status: 'Archived' })));
+  };
+
+  /** Set stock and the backorder choice from a CSV, and nothing else. Resolves to how many products changed, or null if they weren't saved. */
+  const updateStockFromImport = async (rows) => {
+    const byHandle = new Map(rows.filter(r => r.handle).map(r => [String(r.handle).toLowerCase().trim(), r]));
+    const changes = latest.current.products.flatMap(p => {
+      const row = byHandle.get(String(p.handle || '').toLowerCase().trim());
+      return row && (p.stock !== row.stock || p.inventoryPolicy !== row.inventoryPolicy)
+        ? [{ id: p.id, stock: row.stock, inventoryPolicy: row.inventoryPolicy }] : [];
+    });
+    return await updateProducts(changes) ? changes.length : null;
   };
 
   const importProducts = (newProductsList) => {
-    if (!Array.isArray(newProductsList) || newProductsList.length === 0) return;
-
-    setProducts(prev => {
-      const updatedList = [...prev];
-      const toWrite = [];
-
-      newProductsList.forEach(newProd => {
-        const existingIndex = updatedList.findIndex(
-          p => (p.sku && newProd.sku && String(p.sku).toLowerCase() === String(newProd.sku).toLowerCase()) ||
-               (p.handle && newProd.handle && String(p.handle).toLowerCase() === String(newProd.handle).toLowerCase())
-        );
-
-        const prodWithId = {
-          id: existingIndex >= 0 ? updatedList[existingIndex].id : `p_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-          ...newProd
-        };
-
-        if (existingIndex >= 0) {
-          updatedList[existingIndex] = prodWithId;
-        } else {
-          updatedList.unshift(prodWithId);
-        }
-        toWrite.push(prodWithId);
-      });
-
-      if (db) {
-        toWrite.forEach(prod => {
-          saveCost(prod.id, prod.costPrice);
-          setDoc(doc(db, 'healthcare_products', String(prod.id)), { ...withoutCost(prod), changedAt: serverTimestamp() }, { merge: true }).catch(err => {
-            console.error(`Error importing product ${prod.id} to Firestore:`, err);
-          });
-        });
-      }
-
-      return updatedList;
+    const list = [...latest.current.products];
+    const toWrite = newProductsList.map(newProd => {
+      const index = list.findIndex(
+        p => (p.sku && newProd.sku && String(p.sku).toLowerCase() === String(newProd.sku).toLowerCase()) ||
+             (p.handle && newProd.handle && String(p.handle).toLowerCase() === String(newProd.handle).toLowerCase())
+      );
+      const product = { id: index >= 0 ? list[index].id : newProductId(), ...newProd };
+      if (index >= 0) list[index] = product;
+      else list.unshift(product);
+      return product;
     });
+    showProducts(list);
+    toWrite.forEach(p => saveCost(p.id, p.costPrice));
+    return writeProducts(toWrite);
   };
 
   // Wishlist actions
@@ -1423,7 +1397,7 @@ export const AppProvider = ({ children }) => {
 
   return (
     <AppContext.Provider value={{
-      products, setProducts, addProduct, updateProduct, updateProductsBatch, deleteProduct, importProducts, updateStockFromImport, productCosts, storeProducts, productsLoaded, catalogSettled,
+      products, setProducts, addProduct, updateProduct, updateProducts, deleteProduct, importProducts, updateStockFromImport, productCosts, storeProducts, productsLoaded, catalogSettled,
       customers, setCustomers: setCustomersSaved, resetCustomers,
       orders, setOrders: setOrdersSaved, createOrder, recordPlacedOrder, updateOrderStatus, updatePaymentStatus, resetOrders,
       discounts, setDiscounts: setDiscountsSaved, addDiscount, toggleDiscountActive, resetDiscounts,

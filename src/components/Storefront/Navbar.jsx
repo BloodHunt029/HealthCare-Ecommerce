@@ -1,7 +1,7 @@
 import React, { useState, useContext, useRef, useEffect } from 'react';
 import { AppContext } from '../../context/AppContext';
 import { availableFirst, imageUrl, searchProducts } from '../../catalog';
-import { collectionLabel } from '../../departments';
+import { collectionLabel } from '../../collections';
 import { Search, ShoppingCart, User, Phone, MessageSquare, ShieldCheck, Heart, LogOut } from 'lucide-react';
 
 export default function Navbar({ activeTab, setActiveTab, setSelectedProductId, setViewMode, toggleCartOpen, layoutOverride }) {
@@ -250,8 +250,8 @@ export default function Navbar({ activeTab, setActiveTab, setSelectedProductId, 
                 if (isStorePage) {
                   isActive = activeTab === target || (activeTab === 'blog' && (target === 'faq' || target === 'blog')) || (activeTab === 'faq' && (target === 'faq' || target === 'blog'));
                 } else if (activeTab === 'catalog') {
-                  const normCurr = collectionLabel(currentCategory || 'All').toLowerCase().replace(/[^a-z0-9]/g, '');
-                  const normTgt = collectionLabel(target || 'All').toLowerCase().replace(/[^a-z0-9]/g, '');
+                  const normCurr = collectionLabel(currentCategory || 'All', layout).toLowerCase().replace(/[^a-z0-9]/g, '');
+                  const normTgt = collectionLabel(target || 'All', layout).toLowerCase().replace(/[^a-z0-9]/g, '');
                   const normLabel = labelLower.replace(/[^a-z0-9]/g, '');
 
                   if (normTgt === 'all' || normTgt === 'catalog' || normLabel.includes('allproducts') || normLabel.includes('shopcatalog')) {

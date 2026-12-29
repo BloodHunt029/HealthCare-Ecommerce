@@ -3,7 +3,7 @@ import { canBackorder, maxQuantity } from '../../cart';
 import { AppContext } from '../../context/AppContext';
 import { productSlug, collectionSlug, LEGAL_PAGES } from '../../routing';
 import { productsInCollection } from '../../catalog';
-import { collectionLabel } from '../../departments';
+import { collectionLabel, collectionPicture, findCollection } from '../../collections';
 
 export default function SEOManager({ activeTab, selectedProductId, legalPage }) {
   const { storeProducts: products, layout, storeSettings } = useContext(AppContext);
@@ -86,17 +86,14 @@ export default function SEOManager({ activeTab, selectedProductId, legalPage }) 
       };
     } else if (activeTab === 'catalog') {
       // ================= 2. COLLECTION / CATALOG PAGE SEO =================
-      const collectionItem = layout.collectionsList?.find(c => c.name.toLowerCase() === currentCategory.toLowerCase());
-      const collectionName = collectionLabel(currentCategory);
+      const collectionItem = findCollection(currentCategory, layout);
+      const collectionName = collectionLabel(currentCategory, layout);
       const customSlug = collectionSlug(currentCategory, layout);
 
       if (currentCategory && currentCategory !== 'All') {
         title = collectionItem?.metaTitle ? collectionItem.metaTitle : `${collectionName} | ${siteName}`;
         description = collectionItem?.metaDescription || `Browse ${collectionName} and other home-care products at ${siteName}.`;
         canonicalUrl = `${baseOrigin}/collections/${customSlug}`;
-        if (collectionItem?.image) {
-          ogImage = collectionItem.image;
-        }
       } else {
         title = `Full Catalog & Medical Equipment | ${siteName}`;
         description = `Browse hospital beds, wheelchairs, patient monitors, oxygen concentrators, and clinical consumables at ${siteName}.`;
@@ -104,7 +101,9 @@ export default function SEOManager({ activeTab, selectedProductId, legalPage }) 
       }
 
       // Filter products belonging to current collection
-      const categoryProducts = productsInCollection(products, currentCategory);
+      const categoryProducts = productsInCollection(products, currentCategory, layout);
+      const picture = collectionItem && collectionPicture(collectionItem, categoryProducts);
+      if (/^https?:/.test(picture || '')) ogImage = picture;
 
       // Google JSON-LD Collection & ItemList Schema for Google Rich Snippets
       collectionSchema = {

@@ -3,7 +3,7 @@ import { AppContext } from '../../context/AppContext';
 import { SlidersHorizontal, X } from 'lucide-react';
 import ProductCard, { ProductGridLoading } from './ProductCard';
 import { availableFirst, brandKey, discountPercent, productsInCollection, searchProducts } from '../../catalog';
-import { DEPARTMENTS, collectionLabel, departmentsNamed } from '../../departments';
+import { collectionLabel, findCollection, storeCollections } from '../../collections';
 import { maxQuantity } from '../../cart';
 
 export default function Catalog({ setSelectedProductId, initialSearchVal }) {
@@ -77,16 +77,13 @@ export default function Catalog({ setSelectedProductId, initialSearchVal }) {
     }
   }, [initialSearchVal]);
 
-  // The departments that have products, then any other collections staff set up
-  const shownCategory = collectionLabel(selectedCategory);
+  // The collections that have products, in the admin's order
+  const shownCategory = collectionLabel(selectedCategory, layout);
   const categories = useMemo(() => {
-    const names = [
-      ...DEPARTMENTS.map(d => d.name),
-      ...(layout?.collectionsList || []).map(c => c?.name).filter(n => n && !departmentsNamed(n).length)
-    ].filter(n => productsInCollection(products, n).length > 0);
+    const names = storeCollections(layout).map(c => c.name).filter(n => productsInCollection(products, n, layout).length > 0);
     if (shownCategory !== 'All' && !names.includes(shownCategory)) names.push(shownCategory);
     return ['All', ...names];
-  }, [products, layout?.collectionsList, shownCategory]);
+  }, [products, layout, shownCategory]);
 
   // Brands in the catalogue, most products first
   const brands = useMemo(() => {
@@ -103,10 +100,10 @@ export default function Catalog({ setSelectedProductId, initialSearchVal }) {
 
   const description = shownCategory === 'All'
     ? 'Medical equipment and daily care products for home. Choose a collection to narrow the list.'
-    : DEPARTMENTS.find(d => d.name === shownCategory)?.about || '';
+    : findCollection(selectedCategory, layout)?.description || '';
 
   // Filter logic
-  const filteredProducts = searchProducts(productsInCollection(products, selectedCategory), searchQuery).filter(p => {
+  const filteredProducts = searchProducts(productsInCollection(products, selectedCategory, layout), searchQuery).filter(p => {
     if (!p) return false;
 
     if (inStockOnly && maxQuantity(p) === 0) return false;

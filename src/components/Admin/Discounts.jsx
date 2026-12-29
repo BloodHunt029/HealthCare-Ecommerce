@@ -3,7 +3,7 @@ import { AppContext } from '../../context/AppContext';
 import { Plus, Tag, ToggleLeft, ToggleRight, Trash, Save } from 'lucide-react';
 
 export default function Discounts() {
-  const { discounts, addDiscount, toggleDiscountActive } = useContext(AppContext);
+  const { discounts, addDiscount, toggleDiscountActive, showToast } = useContext(AppContext);
   
   // States
   const [isAdding, setIsAdding] = useState(false);
@@ -13,11 +13,15 @@ export default function Discounts() {
   const [minOrder, setMinOrder] = useState(1000);
   const [limit, setLimit] = useState(100);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!code) return;
     
-    const created = addDiscount({
+    if (discounts.some(d => String(d.code).toUpperCase() === code.toUpperCase().trim())) {
+      showToast(`Error: coupon code "${code.toUpperCase().trim()}" already exists.`, 'error');
+      return;
+    }
+    const saved = await addDiscount({
       code: code.toUpperCase().trim(),
       discountType: type,
       value: type === 'freeship' ? 0 : Number(value),
@@ -26,17 +30,14 @@ export default function Discounts() {
       active: true
     });
 
-    if (!created) {
-      alert(`Error: coupon code "${code.toUpperCase().trim()}" already exists.`);
-      return;
-    }
+    if (!saved) return;
 
     setCode('');
     setValue(0);
     setMinOrder(1000);
     setLimit(100);
     setIsAdding(false);
-    alert('Discount Coupon Code created successfully and is now active!');
+    showToast('Coupon code created and active.');
   };
 
   return (

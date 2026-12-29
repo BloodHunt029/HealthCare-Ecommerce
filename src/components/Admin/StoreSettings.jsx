@@ -1,162 +1,104 @@
-import React, { useContext, useState, useEffect, useRef } from 'react';
+import React, { useContext, useState } from 'react';
 import { AppContext } from '../../context/AppContext';
 import RolesSettings from './RolesSettings';
+import { useEdits } from './useEdits';
 import { 
   Globe, MapPin, Percent, DollarSign, Save, 
-  CheckCircle2, Building, CreditCard, 
+  Building, CreditCard, 
   ChevronRight, Settings, MessageSquare, Shield
 } from 'lucide-react';
 
 export default function StoreSettings() {
-  const { storeSettings, updateStoreSettings } = useContext(AppContext);
+  const { storeSettings, updateStoreSettings, showToast } = useContext(AppContext);
 
   // Side Menu Active Tab State: 'payments' | 'general' | 'domain' | 'location' | 'taxes' | 'shipping' | 'whatsapp'
   const [activeSettingsTab, setActiveSettingsTab] = useState('payments');
 
-  // Form states initialized from storeSettings
-  const [storeName, setStoreName] = useState(storeSettings?.storeName || 'AyuMedCare');
-  const [slogan, setSlogan] = useState(storeSettings?.slogan || 'Caring for your family, right at home.');
-  const [storeEmail, setStoreEmail] = useState(storeSettings?.storeEmail || 'support@aeoncare.in');
-  const [storePhone, setStorePhone] = useState(storeSettings?.storePhone || '+91 93425 63200');
-  const [whatsappPhone, setWhatsappPhone] = useState(storeSettings?.whatsappPhone || '+919342563200');
+  // What is saved now. Fields edited here are kept on top of it until they are saved.
+  const s = storeSettings || {};
+  const { values, changes, dirty, set, clear } = useEdits({
+    storeName: s.storeName || 'AyuMedCare',
+    slogan: s.slogan || '',
+    storeEmail: s.storeEmail || '',
+    storePhone: s.storePhone || '',
+    whatsappPhone: s.whatsappPhone || '',
+    domain: s.domain || 'health-care-ecommerce.vercel.app',
+    addressLine1: s.addressLine1 || '',
+    addressLine2: s.addressLine2 || '',
+    city: s.city || '',
+    state: s.state || '',
+    pincode: s.pincode || '',
+    country: s.country || 'India',
+    taxRate: s.taxRate ?? 12,
+    gstNumber: s.gstNumber || '',
+    freeShippingThreshold: s.freeShippingThreshold ?? 2000,
+    enableRazorpay: s.enableRazorpay ?? true,
+    razorpayMerchantName: s.razorpayMerchantName || 'AyuMedCare',
+    enableCod: s.enableCod ?? true,
+    enableUpiDirect: s.enableUpiDirect ?? true,
+    upiId: s.upiId || '',
+    // Shown on the Terms, Privacy, Refund and Shipping pages
+    legalEntityName: s.legalEntityName ?? '',
+    grievanceOfficerName: s.grievanceOfficerName ?? '',
+    grievanceOfficerEmail: s.grievanceOfficerEmail ?? '',
+    grievanceOfficerPhone: s.grievanceOfficerPhone ?? '',
+    returnWindowDays: s.returnWindowDays ?? 7,
+    refundProcessingDays: s.refundProcessingDays ?? 7,
+    deliveryDaysLocal: s.deliveryDaysLocal ?? '1–2',
+    deliveryDaysOther: s.deliveryDaysOther ?? '3–7',
+    policyEffectiveDate: s.policyEffectiveDate ?? ''
+  });
+  const {
+    storeName, slogan, storeEmail, storePhone, whatsappPhone, domain, addressLine1, addressLine2, city, state, pincode, country,
+    taxRate, gstNumber, freeShippingThreshold, enableRazorpay, razorpayMerchantName, enableCod, enableUpiDirect, upiId
+  } = values;
+  const setStoreName = set('storeName');
+  const setSlogan = set('slogan');
+  const setStoreEmail = set('storeEmail');
+  const setStorePhone = set('storePhone');
+  const setWhatsappPhone = set('whatsappPhone');
+  const setDomain = set('domain');
+  const setAddressLine1 = set('addressLine1');
+  const setAddressLine2 = set('addressLine2');
+  const setCity = set('city');
+  const setState = set('state');
+  const setPincode = set('pincode');
+  const setCountry = set('country');
+  const setTaxRate = set('taxRate');
+  const setGstNumber = set('gstNumber');
+  const setFreeShippingThreshold = set('freeShippingThreshold');
+  const setEnableRazorpay = set('enableRazorpay');
+  const setRazorpayMerchantName = set('razorpayMerchantName');
+  const setEnableCod = set('enableCod');
+  const setEnableUpiDirect = set('enableUpiDirect');
+  const setUpiId = set('upiId');
 
-  const [domain, setDomain] = useState(storeSettings?.domain || 'health-care-ecommerce.vercel.app');
+  const [saving, setSaving] = useState(false);
 
-  const [addressLine1, setAddressLine1] = useState(storeSettings?.addressLine1 || '114 First Floor, Mount Poonamallee High Rd');
-  const [addressLine2, setAddressLine2] = useState(storeSettings?.addressLine2 || 'Porur');
-  const [city, setCity] = useState(storeSettings?.city || 'Chennai');
-  const [state, setState] = useState(storeSettings?.state || 'Tamil Nadu');
-  const [pincode, setPincode] = useState(storeSettings?.pincode || '600089');
-  const [country, setCountry] = useState(storeSettings?.country || 'India');
-
-  const [taxRate, setTaxRate] = useState(storeSettings?.taxRate || 12);
-  const [gstNumber, setGstNumber] = useState(storeSettings?.gstNumber || '');
-  const [taxMode, setTaxMode] = useState(storeSettings?.taxMode || 'inclusive');
-
-  const [currencySymbol, setCurrencySymbol] = useState(storeSettings?.currencySymbol || '₹');
-  const [currencyCode, setCurrencyCode] = useState(storeSettings?.currencyCode || 'INR');
-  const [freeShippingThreshold, setFreeShippingThreshold] = useState(storeSettings?.freeShippingThreshold || 2000);
-
-  // Payment Gateway States
-  const [enableRazorpay, setEnableRazorpay] = useState(storeSettings?.enableRazorpay !== undefined ? storeSettings.enableRazorpay : true);
-  const [razorpayKeyId, setRazorpayKeyId] = useState(storeSettings?.razorpayKeyId || 'rzp_test_98401234567890');
-  const [razorpayKeySecret, setRazorpayKeySecret] = useState(storeSettings?.razorpayKeySecret || '');
-  const [razorpayMode, setRazorpayMode] = useState(storeSettings?.razorpayMode || 'test');
-  const [razorpayMerchantName, setRazorpayMerchantName] = useState(storeSettings?.razorpayMerchantName || 'AyuMedCare');
-
-  const [enablePayPal, setEnablePayPal] = useState(storeSettings?.enablePayPal !== undefined ? storeSettings.enablePayPal : true);
-  const [paypalClientId, setPaypalClientId] = useState(storeSettings?.paypalClientId || 'client_id_paypal_aeoncare_98401');
-  const [paypalSecretKey, setPaypalSecretKey] = useState(storeSettings?.paypalSecretKey || '');
-  const [paypalMode, setPaypalMode] = useState(storeSettings?.paypalMode || 'sandbox');
-  const [paypalCurrency, setPaypalCurrency] = useState(storeSettings?.paypalCurrency || 'USD');
-
-  const [enableCod, setEnableCod] = useState(storeSettings?.enableCod !== undefined ? storeSettings.enableCod : true);
-  const [enableUpiDirect, setEnableUpiDirect] = useState(storeSettings?.enableUpiDirect !== undefined ? storeSettings.enableUpiDirect : true);
-  const [upiId, setUpiId] = useState(storeSettings?.upiId || 'aeoncare@okicici');
-
-  // Legal / policy details shown on the Terms, Privacy, Refund and Shipping pages
-  const LEGAL_DEFAULTS = {
-    legalEntityName: '', grievanceOfficerName: '', grievanceOfficerEmail: '', grievanceOfficerPhone: '',
-    returnWindowDays: 7, refundProcessingDays: 7, deliveryDaysLocal: '1–2', deliveryDaysOther: '3–7', policyEffectiveDate: ''
-  };
-  const pickLegal = (src) => Object.fromEntries(Object.entries(LEGAL_DEFAULTS).map(([k, v]) => [k, src?.[k] ?? v]));
-  const [legal, setLegal] = useState(() => pickLegal(storeSettings));
-  const setLegalField = (key) => (e) => setLegal(prev => ({ ...prev, [key]: e.target.value }));
-
-  const [savedSuccess, setSavedSuccess] = useState(false);
-
-  const isInitialized = useRef(false);
-
-  // Sync form inputs once with context updates from Firestore
-  useEffect(() => {
-    if (storeSettings && (!isInitialized.current || storeSettings.updatedAt)) {
-      isInitialized.current = true;
-      setStoreName(storeSettings.storeName || 'AyuMedCare');
-      setSlogan(storeSettings.slogan || 'Caring for your family, right at home.');
-      setStoreEmail(storeSettings.storeEmail || 'support@aeoncare.in');
-      setStorePhone(storeSettings.storePhone || '+91 93425 63200');
-      setWhatsappPhone(storeSettings.whatsappPhone || '+919342563200');
-      setDomain(storeSettings.domain || 'health-care-ecommerce.vercel.app');
-      setAddressLine1(storeSettings.addressLine1 || '114 First Floor, Mount Poonamallee High Rd');
-      setAddressLine2(storeSettings.addressLine2 || 'Porur');
-      setCity(storeSettings.city || 'Chennai');
-      setState(storeSettings.state || 'Tamil Nadu');
-      setPincode(storeSettings.pincode || '600089');
-      setCountry(storeSettings.country || 'India');
-      setTaxRate(storeSettings.taxRate || 12);
-      setGstNumber(storeSettings.gstNumber || '');
-      setTaxMode(storeSettings.taxMode || 'inclusive');
-      setCurrencySymbol(storeSettings.currencySymbol || '₹');
-      setCurrencyCode(storeSettings.currencyCode || 'INR');
-      setFreeShippingThreshold(storeSettings.freeShippingThreshold || 2000);
-      setEnableRazorpay(storeSettings.enableRazorpay !== undefined ? storeSettings.enableRazorpay : true);
-      setRazorpayKeyId(storeSettings.razorpayKeyId || 'rzp_test_98401234567890');
-      setRazorpayKeySecret(storeSettings.razorpayKeySecret || '');
-      setRazorpayMode(storeSettings.razorpayMode || 'test');
-      setRazorpayMerchantName(storeSettings.razorpayMerchantName || 'AyuMedCare');
-      setEnablePayPal(storeSettings.enablePayPal !== undefined ? storeSettings.enablePayPal : true);
-      setPaypalClientId(storeSettings.paypalClientId || 'client_id_paypal_aeoncare_98401');
-      setPaypalSecretKey(storeSettings.paypalSecretKey || '');
-      setPaypalMode(storeSettings.paypalMode || 'sandbox');
-      setPaypalCurrency(storeSettings.paypalCurrency || 'USD');
-      setEnableCod(storeSettings.enableCod !== undefined ? storeSettings.enableCod : true);
-      setEnableUpiDirect(storeSettings.enableUpiDirect !== undefined ? storeSettings.enableUpiDirect : true);
-      setUpiId(storeSettings.upiId || 'aeoncare@okicici');
-      setLegal(pickLegal(storeSettings));
-    }
-  }, [storeSettings]);
-
-  const handleSaveSettings = (e) => {
+  const handleSaveSettings = async (e) => {
     if (e) e.preventDefault();
-    updateStoreSettings({
-      storeName,
-      slogan,
-      storeEmail,
-      storePhone,
-      whatsappPhone,
-      domain: domain.replace(/^https?:\/\//, '').replace(/\/.*$/, ''),
-      addressLine1,
-      addressLine2,
-      city,
-      state,
-      pincode,
-      country,
-      taxRate: Number(taxRate),
-      gstNumber,
-      taxMode,
-      currencySymbol,
-      currencyCode,
-      freeShippingThreshold: Number(freeShippingThreshold),
-      enableRazorpay,
-      razorpayKeyId,
-      razorpayKeySecret,
-      razorpayMode,
-      razorpayMerchantName,
-      enablePayPal,
-      paypalClientId,
-      paypalSecretKey,
-      paypalMode,
-      paypalCurrency,
-      enableCod,
-      enableUpiDirect,
-      upiId,
-      ...legal,
-      returnWindowDays: Math.max(0, Number(legal.returnWindowDays) || 0),
-      refundProcessingDays: Math.max(1, Number(legal.refundProcessingDays) || 7)
-    });
-
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 4000);
+    if (!dirty) return showToast('Nothing to save: these settings are already in use.', 'info');
+    const done = { ...changes };
+    for (const [key, least, otherwise] of [['taxRate', 0, 0], ['freeShippingThreshold', 0, 0], ['returnWindowDays', 0, 0], ['refundProcessingDays', 1, 7]]) {
+      if (key in done) done[key] = Math.max(least, Number(done[key]) || otherwise);
+    }
+    if (done.domain) done.domain = done.domain.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+    setSaving(true);
+    const ok = await updateStoreSettings(done);
+    setSaving(false);
+    if (!ok) return;
+    clear(changes);
+    showToast('Settings saved. The website now uses them.');
   };
 
   const sideMenuCategories = [
-    { id: 'payments', label: 'Razorpay & PayPal', desc: 'Online Order Gateways', icon: CreditCard, badge: 'Active' },
-    { id: 'whatsapp', label: 'WhatsApp & SMS Alerts', desc: 'Automated Customer Notifications', icon: MessageSquare, badge: 'Live' },
+    { id: 'payments', label: 'Payments', desc: 'Razorpay, UPI & Cash on Delivery', icon: CreditCard },
+    { id: 'whatsapp', label: 'WhatsApp', desc: 'Number customers message', icon: MessageSquare },
     { id: 'general', label: 'Branding & Contact', desc: 'Store Name, Email & Helpline', icon: Building },
     { id: 'domain', label: 'Custom Domain & SEO', desc: 'Domain Link & Canonical URL', icon: Globe },
     { id: 'location', label: 'Store Location', desc: 'Physical Address & City', icon: MapPin },
-    { id: 'taxes', label: 'Taxes & GST', desc: 'GSTIN & Tax Pricing Mode', icon: Percent },
-    { id: 'shipping', label: 'Currency & Shipping', desc: 'Defaults & Shipping Limits', icon: DollarSign },
+    { id: 'taxes', label: 'Taxes & GST', desc: 'GSTIN & Default Rate', icon: Percent },
+    { id: 'shipping', label: 'Delivery', desc: 'Free Delivery Amount', icon: DollarSign },
     { id: 'roles', label: 'Roles & Staff Permissions', desc: 'Manage Staff Scopes & Access', icon: Shield, badge: 'Security' }
   ];
 
@@ -174,16 +116,10 @@ export default function StoreSettings() {
             Select a configuration category from the side menu to view and update store parameters.
           </p>
         </div>
-        <button className="btn btn-primary" onClick={handleSaveSettings} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: '700', padding: '0.65rem 1.4rem' }}>
-          <Save size={16} /> Save All Settings
+        <button className="btn btn-primary" onClick={handleSaveSettings} disabled={saving} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: '700', padding: '0.65rem 1.4rem' }}>
+          <Save size={16} /> {saving ? 'Saving…' : dirty ? 'Save changes' : 'All changes saved'}
         </button>
       </div>
-
-      {savedSuccess && (
-        <div style={{ backgroundColor: '#dcfce7', color: '#15803d', border: '1px solid #bbf7d0', padding: '0.85rem 1.25rem', borderRadius: '8px', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: '600' }}>
-          <CheckCircle2 size={18} /> Store settings updated & synced across domain, location, tax, and SEO components!
-        </div>
-      )}
 
       {/* Main Layout Grid: Side Menu (260px) + Content Pane */}
       <div style={{ display: 'grid', gridTemplateColumns: '260px 1fr', gap: '2rem', alignItems: 'start' }}>
@@ -260,7 +196,7 @@ export default function StoreSettings() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                   <CreditCard size={20} style={{ color: '#2563eb' }} />
                   <h3 style={{ fontSize: '1.05rem', fontWeight: '800', color: '#1e293b', margin: 0 }}>
-                    Online Payment Gateways (Razorpay & PayPal Integration)
+                    Ways to pay at checkout
                   </h3>
                 </div>
                 <span style={{ fontSize: '0.75rem', backgroundColor: '#eff6ff', color: '#2563eb', padding: '2px 8px', borderRadius: '12px', fontWeight: '700' }}>
@@ -290,35 +226,9 @@ export default function StoreSettings() {
 
                 {enableRazorpay && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }} className="animate-fade-in">
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem' }}>
-                      <div className="form-group" style={{ marginBottom: 0 }}>
-                        <label className="form-label" style={{ fontWeight: '700' }}>Razorpay Key ID</label>
-                        <input 
-                          type="text" 
-                          className="form-input" 
-                          value={razorpayKeyId} 
-                          onChange={(e) => setRazorpayKeyId(e.target.value)} 
-                          placeholder="rzp_live_..." 
-                        />
-                      </div>
-                      <div className="form-group" style={{ marginBottom: 0 }}>
-                        <label className="form-label" style={{ fontWeight: '700' }}>Razorpay Key Secret</label>
-                        <div style={{ fontSize: '0.75rem', color: '#475569', backgroundColor: '#f1f5f9', border: '1px solid #e2e8f0', borderRadius: '6px', padding: '0.5rem 0.65rem', lineHeight: '1.4' }}>
-                          Stored on the server, not here. Checkout uses the key ID and secret configured in Cloud Functions
-                          (<code>RAZORPAY_KEY_ID</code> and <code>RAZORPAY_KEY_SECRET</code>).
-                        </div>
-                      </div>
-                      <div className="form-group" style={{ marginBottom: 0 }}>
-                        <label className="form-label" style={{ fontWeight: '700' }}>Gateway Environment Mode</label>
-                        <select 
-                          className="form-input" 
-                          value={razorpayMode} 
-                          onChange={(e) => setRazorpayMode(e.target.value)}
-                        >
-                          <option value="test">Test / Sandbox Mode (Simulated Payments)</option>
-                          <option value="live">Live Production Mode (Real Banking)</option>
-                        </select>
-                      </div>
+                    <div style={{ fontSize: '0.8rem', color: '#475569', backgroundColor: '#f1f5f9', border: '1px solid #e2e8f0', borderRadius: '6px', padding: '0.65rem 0.75rem', lineHeight: '1.5' }}>
+                      The Razorpay key and secret are kept on the server (<code>RAZORPAY_KEY_ID</code> and <code>RAZORPAY_KEY_SECRET</code> in Cloud Functions), not here.
+                      Test or live payments depend on which key is set there.
                     </div>
 
                     <div className="form-group" style={{ marginBottom: 0 }}>
@@ -330,78 +240,6 @@ export default function StoreSettings() {
                         onChange={(e) => setRazorpayMerchantName(e.target.value)} 
                         placeholder="e.g. AyuMedCare" 
                       />
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* PAYPAL SECTION */}
-              <div style={{ border: '1px solid #cbd5e1', borderRadius: '8px', padding: '1.25rem', marginBottom: '1.5rem', backgroundColor: '#fafafa' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.5rem' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                    <span style={{ backgroundColor: '#003087', color: '#0079C1', fontWeight: '800', fontSize: '0.85rem', padding: '4px 10px', borderRadius: '4px' }}>
-                      PayPal
-                    </span>
-                    <strong style={{ fontSize: '0.9rem', color: '#1e293b' }}>PayPal Express Checkout (International Cards & PayPal)</strong>
-                  </div>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: '0.8rem', fontWeight: '700', color: enablePayPal ? '#16a34a' : '#64748b' }}>
-                    <input 
-                      type="checkbox" 
-                      checked={enablePayPal} 
-                      onChange={(e) => setEnablePayPal(e.target.checked)} 
-                      style={{ accentColor: '#2563eb', width: '16px', height: '16px' }}
-                    />
-                    {enablePayPal ? 'Active on Checkout' : 'Disabled'}
-                  </label>
-                </div>
-
-                {enablePayPal && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }} className="animate-fade-in">
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem' }}>
-                      <div className="form-group" style={{ marginBottom: 0 }}>
-                        <label className="form-label" style={{ fontWeight: '700' }}>PayPal Client ID</label>
-                        <input 
-                          type="text" 
-                          className="form-input" 
-                          value={paypalClientId} 
-                          onChange={(e) => setPaypalClientId(e.target.value)} 
-                          placeholder="client_id_..." 
-                        />
-                      </div>
-                      <div className="form-group" style={{ marginBottom: 0 }}>
-                        <label className="form-label" style={{ fontWeight: '700' }}>PayPal Secret Key</label>
-                        <input 
-                          type="password" 
-                          className="form-input" 
-                          value={paypalSecretKey} 
-                          onChange={(e) => setPaypalSecretKey(e.target.value)} 
-                          placeholder="••••••••••••••••" 
-                        />
-                      </div>
-                      <div className="form-group" style={{ marginBottom: 0 }}>
-                        <label className="form-label" style={{ fontWeight: '700' }}>PayPal Currency & Mode</label>
-                        <div style={{ display: 'flex', gap: '0.5rem' }}>
-                          <select 
-                            className="form-input" 
-                            value={paypalMode} 
-                            onChange={(e) => setPaypalMode(e.target.value)}
-                          >
-                            <option value="sandbox">Sandbox Mode</option>
-                            <option value="live">Live Production</option>
-                          </select>
-                          <select 
-                            className="form-input" 
-                            value={paypalCurrency} 
-                            onChange={(e) => setPaypalCurrency(e.target.value)}
-                            style={{ width: '90px' }}
-                          >
-                            <option value="USD">USD ($)</option>
-                            <option value="INR">INR (₹)</option>
-                            <option value="EUR">EUR (€)</option>
-                            <option value="GBP">GBP (£)</option>
-                          </select>
-                        </div>
-                      </div>
                     </div>
                   </div>
                 )}
@@ -452,12 +290,12 @@ export default function StoreSettings() {
             <div className="card animate-fade-in" style={{ backgroundColor: 'white', padding: '1.5rem', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1.25rem', borderBottom: '1px solid #f1f5f9', paddingBottom: '0.75rem' }}>
                 <MessageSquare size={20} style={{ color: '#16a34a' }} />
-                <h3 style={{ fontSize: '1.05rem', fontWeight: '800', color: '#1e293b', margin: 0 }}>WhatsApp & SMS Delivery Alerts</h3>
+                <h3 style={{ fontSize: '1.05rem', fontWeight: '800', color: '#1e293b', margin: 0 }}>WhatsApp</h3>
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label" style={{ fontWeight: '700' }}>WhatsApp Sender Phone Number</label>
+                  <label className="form-label" style={{ fontWeight: '700' }}>WhatsApp number</label>
                   <input 
                     type="text" 
                     className="form-input" 
@@ -466,16 +304,10 @@ export default function StoreSettings() {
                     placeholder="+919342563200"
                   />
                   <span style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '4px', display: 'block' }}>
-                    Formatted with country code without spaces (used for 1-click WhatsApp alerts).
+                    With country code. The WhatsApp buttons on the website open a chat with this number.
                   </span>
                 </div>
 
-                <div style={{ padding: '1rem', backgroundColor: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '8px' }}>
-                  <strong style={{ fontSize: '0.85rem', color: '#166534', display: 'block', marginBottom: '0.25rem' }}>✓ Automated WhatsApp & SMS Notification System Active</strong>
-                  <p style={{ fontSize: '0.8rem', color: '#15803d', margin: 0 }}>
-                    When customer orders are created, fulfilled, or shipped, admins can click <strong>"📲 Send WhatsApp Customer Alert"</strong> in the Orders page to send instant tracking and dispatch messages directly to the customer's phone number!
-                  </p>
-                </div>
               </div>
             </div>
           )}
@@ -553,7 +385,7 @@ export default function StoreSettings() {
                   ].map(([key, label, placeholder, type]) => (
                     <div key={key} className="form-group" style={{ marginBottom: 0 }}>
                       <label className="form-label" style={{ fontWeight: '700' }}>{label}</label>
-                      <input type={type || 'text'} min={type === 'number' ? 0 : undefined} className="form-input" value={legal[key]} onChange={setLegalField(key)} placeholder={placeholder} />
+                      <input type={type || 'text'} min={type === 'number' ? 0 : undefined} className="form-input" value={values[key]} onChange={(e) => set(key)(e.target.value)} placeholder={placeholder} />
                     </div>
                   ))}
                 </div>
@@ -662,18 +494,6 @@ export default function StoreSettings() {
                     onChange={(e) => setGstNumber(e.target.value)} 
                   />
                 </div>
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label" style={{ fontWeight: '700' }}>Tax Pricing Mode</label>
-                  <select 
-                    className="form-input" 
-                    value={taxMode} 
-                    onChange={(e) => setTaxMode(e.target.value)}
-                    style={{ fontSize: '0.85rem' }}
-                  >
-                    <option value="inclusive">All prices include tax (Inclusive)</option>
-                    <option value="exclusive">Calculate tax at checkout (Exclusive)</option>
-                  </select>
-                </div>
               </div>
             </div>
           )}
@@ -683,20 +503,12 @@ export default function StoreSettings() {
             <div className="card animate-fade-in" style={{ backgroundColor: 'white', padding: '1.5rem', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1.25rem', borderBottom: '1px solid #f1f5f9', paddingBottom: '0.75rem' }}>
                 <DollarSign size={20} style={{ color: '#2563eb' }} />
-                <h3 style={{ fontSize: '1.05rem', fontWeight: '800', color: '#1e293b', margin: 0 }}>Currency & Express Shipping Defaults</h3>
+                <h3 style={{ fontSize: '1.05rem', fontWeight: '800', color: '#1e293b', margin: 0 }}>Delivery</h3>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem' }}>
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Currency Symbol</label>
-                  <input type="text" className="form-input" value={currencySymbol} onChange={(e) => setCurrencySymbol(e.target.value)} />
-                </div>
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Currency Code</label>
-                  <input type="text" className="form-input" value={currencyCode} onChange={(e) => setCurrencyCode(e.target.value)} />
-                </div>
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Free Express Shipping Threshold ({currencySymbol})</label>
+                  <label className="form-label">Free delivery on orders from (₹)</label>
                   <input type="number" className="form-input" value={freeShippingThreshold} onChange={(e) => setFreeShippingThreshold(e.target.value)} />
                 </div>
               </div>

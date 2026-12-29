@@ -5,6 +5,7 @@ import ProductCard from './ProductCard';
 import RichText from './RichText';
 import { availableFirst, categoryLabel, discountPercent, imageUrl } from '../../catalog';
 import { departmentsOf } from '../../departments';
+import { findCollection } from '../../collections';
 import { productHighlights } from '../../highlights';
 import { productQuestion, whatsappHref } from '../../contact';
 import { canBackorder, maxQuantity } from '../../cart';
@@ -13,7 +14,7 @@ import { canBackorder, maxQuantity } from '../../cart';
 const FILLER_SPECS = ['high clinical grade durability', 'certified patient safety'];
 
 export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
-  const { storeProducts: products, catalogSettled, cart, addToCart, wishlist, toggleWishlist, storeSettings, showToast } = useContext(AppContext);
+  const { storeProducts: products, catalogSettled, cart, addToCart, wishlist, toggleWishlist, storeSettings, layout, showToast } = useContext(AppContext);
   const [product, setProduct] = useState(null);
   
   // States
@@ -133,8 +134,8 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
   };
 
   const discountPct = discountPercent(product);
-  const department = departmentsOf(product)[0];
-  const category = department || categoryLabel(product.category);
+  const department = departmentsOf(product).find(d => findCollection(d, layout));
+  const category = department ? findCollection(department, layout).name : categoryLabel(product.category);
   const phoneHref = `tel:${(storeSettings?.storePhone || '+919342563200').replace(/[^\d+]/g, '')}`;
   const canBuy = maxQuantity(product) > 0;
   const onBackorder = canBackorder(product) && product.stock <= 0;
@@ -158,7 +159,7 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
   const words = titleWords(product);
   const inCommon = (p) => [...titleWords(p)].filter(w => words.has(w)).length;
   const related = availableFirst(products
-    .filter(p => p.id !== product.id && department && departmentsOf(p)[0] === department)
+    .filter(p => p.id !== product.id && department && departmentsOf(p).includes(department))
     .map(p => [p, inCommon(p)])
     .sort((a, b) => b[1] - a[1])
     .map(([p]) => p)).slice(0, 4);

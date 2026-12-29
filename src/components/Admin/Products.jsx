@@ -1,5 +1,7 @@
-import React, { useContext, useState } from 'react';
-import { DEPARTMENTS } from '../../departments';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { collectionProblem, isInCollection, slugify, storeCollections } from '../../collections';
+import { changedFields } from '../../storeSettings';
+import { readImage } from './readImage';
 import { AppContext } from '../../context/AppContext';
 import { canBackorder } from '../../cart';
 import { 
@@ -8,25 +10,31 @@ import {
   Link, Image, Code, List, Table
 } from 'lucide-react';
 
+const plainText = (html) => String(html || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+
 export default function Products() {
-  const { products, addProduct, updateProduct, deleteProduct, importProducts, updateStockFromImport, productCosts, storeSettings, layout, showConfirm, showToast } = useContext(AppContext);
+  const { products, addProduct, updateProduct, deleteProduct, importProducts, updateStockFromImport, productCosts, storeSettings, layout, updateLayout, showConfirm, showToast } = useContext(AppContext);
   
   // Navigation & list filters
   const [selectedProductId, setSelectedProductId] = useState('');
   const [isAddingNew, setIsAddingNew] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
 
-  // Compile exact active collections from layout collectionsList
-  const availableCollections = Array.from(new Set([
-    ...DEPARTMENTS.map(d => d.name),
-    ...(layout?.collectionsList || []).map(c => c.name).filter(Boolean)
-  ]));
+  // The same collections the website shows. A product's category can name one of them.
+  const collections = storeCollections(layout);
+  const categoryValue = (c) => c.department || c.name;
+  const collectionNamesOf = (p) => storeCollections(layout).filter(c => isInCollection(p, c)).map(c => c.name);
+  const namesById = useMemo(
+    () => new Map(products.map(p => [p.id, storeCollections(layout).filter(c => isInCollection(p, c)).map(c => c.name)])),
+    [products, layout]
+  );
 
   // Shopify-style state fields
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [category, setCategory] = useState('Home Care');
+  const [category, setCategory] = useState('');
   const [brand, setBrand] = useState('AyuMedCare');
   const [sku, setSku] = useState('');
   const [barcode, setBarcode] = useState('');
@@ -62,9 +70,7 @@ export default function Products() {
   const [status, setStatus] = useState('Active'); // Active | Draft | Archived
   const [vendor, setVendor] = useState('AyuMedCare');
   const [productType, setProductType] = useState('None');
-  const [tags, setTags] = useState('beds, medical, homecare');
-  const [weight, setWeight] = useState('15.0');
-  const [weightUnit, setWeightUnit] = useState('kg');
+  const [tags, setTags] = useState('');
 
   // Image Selector Modal
   const [showImageModal, setShowImageModal] = useState(false);
@@ -91,7 +97,7 @@ export default function Products() {
     );
 
     setPrice(prod.price);
-    setMrp(prod.mrp || prod.price);
+    setMrp(prod.mrp || 0);
     setGstRate(prod.gstRate ?? '');
     setHsnCode(prod.hsnCode || '');
     setOfferTag(prod.offerTag || '');
@@ -112,13 +118,14 @@ export default function Products() {
     setSecurityDeposit(prod.securityDeposit || 0);
 
     setSeoTitle(prod.seo?.title || prod.title);
-    setSeoDesc(prod.seo?.description || (prod.description ? prod.description.substring(0, 150) : ''));
-    setSeoSlug(prod.seo?.slug || prod.title.toLowerCase().replace(/ /g, '-').replace(/[^\w-]/g, ''));
+    setSeoDesc(prod.seo?.description || (prod.description ? plainText(prod.description).substring(0, 150) : ''));
+    setSeoSlug(prod.seo?.slug || prod.handle || slugify(prod.title)); // its address right now
     setImageAlt(prod.seo?.imageAlt || prod.title);
 
     setStatus(prod.status || (prod.stock > 0 || canBackorder(prod) ? 'Active' : 'Draft'));
     setVendor(prod.brand || 'AyuMedCare');
     setProductType(prod.productType || 'None');
+    setTags(Array.isArray(prod.tags) ? prod.tags.join(', ') : prod.tags || '');
   };
 
   const handleStartAdd = () => {
@@ -127,20 +134,20 @@ export default function Products() {
 
     setTitle('');
     setDescription('');
-    setCategory('Home Care');
+    setCategory('');
     setBrand('AyuMedCare');
     setSku(`AC${Math.floor(1000 + Math.random() * 9000)}`);
     setBarcode('');
     setAllowBackorder(false);
-    setSpecificationsText('• High clinical grade durability\n• Certified patient safety\n• Easy maintenance & setup');
+    setSpecificationsText('');
 
     setPrice(0);
     setMrp(0);
     setGstRate('');
     setHsnCode('');
     setOfferTag('');
-    setImages(['https://images.unsplash.com/photo-1581594693702-fbdc51b2763b?w=600']);
-    setStock(10);
+    setImages([]);
+    setStock(0);
     setLowStockThreshold(3);
     
     setIsRentable(false);
@@ -157,39 +164,26 @@ export default function Products() {
     setStatus('Active');
     setVendor('AyuMedCare');
     setProductType('None');
-    setTags('beds, medical');
-    setWeight('10.0');
+    setTags('');
   };
 
   // Multiple media upload supporting multiple files
-  const handleJpgMediaUpload = (e) => {
+  const handleJpgMediaUpload = async (e) => {
     const files = Array.from(e.target.files);
-    if (!files || files.length === 0) return;
-
-    const newImageUrls = [];
-    let count = 0;
-
-    files.forEach(file => {
-      const reader = new FileReader();
-      reader.onload = (evt) => {
-        newImageUrls.push(evt.target.result);
-        count++;
-        if (count === files.length) {
-          setImages(prev => [...prev, ...newImageUrls]);
-        }
-      };
-      reader.readAsDataURL(file);
-    });
+    e.target.value = '';
+    try {
+      const added = await Promise.all(files.map(file => readImage(file)));
+      setImages(prev => [...prev, ...added]);
+    } catch (err) {
+      showToast(`Error: ${err.message}`, 'error');
+    }
   };
 
-  const handleSaveProduct = (e) => {
-    if (e) e.preventDefault();
-    if (!title || price <= 0) {
-      alert('Please fill out Title and valid Sale Price!');
-      return;
-    }
+  // Choosing a collection puts the product there even if it was taken out by hand before
+  const withCategory = (p) => (p.notInCollections?.includes(p.category)
+    ? { ...p, notInCollections: p.notInCollections.filter(c => c !== p.category) } : p);
 
-    const payload = {
+  const formValues = () => ({
       title,
       description,
       category,
@@ -207,17 +201,17 @@ export default function Products() {
             }
             return { name: 'Feature', value: clean };
           })
-        : [{ name: 'Standard Grade', value: 'Approved Clinical Use' }],
+        : [],
       productType: productType || 'None',
       price: Number(price),
-      mrp: Number(mrp) || Number(price),
+      mrp: Number(mrp) || 0,
       gstRate: gstRate === '' ? null : Number(gstRate),
       hsnCode: hsnCode.trim(),
       offerTag: offerTag ? offerTag.trim() : '',
       
       // Save primary image and complete images array
-      image: images[0] || 'https://images.unsplash.com/photo-1581594693702-fbdc51b2763b?w=600',
-      images: images.length > 0 ? images : ['https://images.unsplash.com/photo-1581594693702-fbdc51b2763b?w=600'],
+      image: images[0] || '',
+      images,
       
       status: status || 'Active',
       stock: Number(stock),
@@ -227,29 +221,50 @@ export default function Products() {
       securityDeposit: isRentable ? Number(securityDeposit) : 0,
       seo: {
         title: seoTitle || title,
-        description: seoDesc || (description ? description.substring(0, 150) : ''),
-        slug: seoSlug || title.toLowerCase().replace(/ /g, '-').replace(/[^\w-]/g, ''),
+        description: seoDesc || plainText(description).substring(0, 150),
+        slug: seoSlug || slugify(title),
         imageAlt: imageAlt || title
-      }
-    };
+      },
+      tags: tags.trim()
+    });
 
+  // What the form held when the product was opened: only fields changed since then are saved
+  const openedWith = useRef(null);
+  useEffect(() => {
+    openedWith.current = selectedProductId ? formValues() : null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedProductId]);
+
+  const handleSaveProduct = async (e) => {
+    if (e) e.preventDefault();
+    if (!title || price <= 0) return showToast('Error: enter a title and a sale price.', 'error');
+    if (isAddingNew && !images.length) return showToast('Error: add at least one photo.', 'error');
+
+    const values = formValues();
+    let saved;
+    setSaving(true);
     if (isAddingNew) {
-      addProduct(payload);
-      setIsAddingNew(false);
+      saved = await addProduct(values);
     } else {
-      updateProduct({ ...payload, id: selectedProduct.id, reviews: selectedProduct?.reviews, qa: selectedProduct?.qa });
-      setSelectedProductId('');
+      const changes = changedFields(openedWith.current, values);
+      if ('category' in changes) {
+        const placed = withCategory({ ...selectedProduct, category });
+        if (placed.notInCollections !== selectedProduct.notInCollections) changes.notInCollections = placed.notInCollections;
+      }
+      saved = !Object.keys(changes).length || await updateProduct({ ...changes, id: selectedProduct.id });
     }
-
-    alert('Product catalog saved successfully!');
+    setSaving(false);
+    if (!saved) return; // the reason has been shown; the form keeps what was typed
+    setIsAddingNew(false);
+    setSelectedProductId('');
+    showToast(status === 'Active' ? 'Product saved. The website now shows it.' : `Product saved as ${status}, so the website does not show it.`);
   };
 
   const handleTitleChange = (e) => {
     const val = e.target.value;
     setTitle(val);
-    if (!seoSlug || seoSlug === title.toLowerCase().replace(/ /g, '-').replace(/[^\w-]/g, '')) {
-      setSeoSlug(val.toLowerCase().replace(/ /g, '-').replace(/[^\w-]/g, ''));
-    }
+    // A product already on the website keeps its address when its title changes
+    if (isAddingNew && (!seoSlug || seoSlug === slugify(title))) setSeoSlug(slugify(val));
   };
 
   // CSV Import Modal & Parsing state
@@ -532,6 +547,7 @@ export default function Products() {
       async () => {
         try {
           const count = await updateStockFromImport(importedParsedRows);
+          if (count === null) return;
           showToast(`Stock and backorders updated for ${count} products.`);
           setIsImportModalOpen(false);
           setImportFile(null);
@@ -546,13 +562,13 @@ export default function Products() {
   };
 
   // Confirm and Execute Import into AppContext & Firestore
-  const handleExecuteImport = () => {
+  const handleExecuteImport = async () => {
     if (importedParsedRows.length === 0) return;
     
     const count = importedParsedRows.length;
-    importProducts(importedParsedRows);
+    if (!await importProducts(importedParsedRows)) return;
 
-    alert(`Success! Imported ${count} products into your catalog.`);
+    showToast(`Imported ${count} products into your catalog.`);
     setIsImportModalOpen(false);
     setImportFile(null);
     setImportedParsedRows([]);
@@ -560,7 +576,7 @@ export default function Products() {
   };
 
   const filteredProducts = products.filter(p => {
-    if (categoryFilter !== 'All' && p.category !== categoryFilter) return false;
+    if (categoryFilter !== 'All' && !namesById.get(p.id)?.includes(categoryFilter)) return false;
     if (searchQuery.trim().length > 0) {
       const q = searchQuery.toLowerCase();
       const matchTitle = p.title.toLowerCase().includes(q);
@@ -628,11 +644,8 @@ export default function Products() {
                 <Search size={16} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: 'hsl(var(--text-muted))' }} />
               </div>
               <select className="form-input" style={{ width: '200px' }} value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
-                <option value="All">All Categories</option>
-                <option value="Home Care">Home Care</option>
-                <option value="Mobility Aid">Mobility Aid</option>
-                <option value="Medical Devices">Medical Devices</option>
-                <option value="Surgicals & PPE">Surgicals & PPE</option>
+                <option value="All">All collections</option>
+                {collections.map(c => <option key={c.slug} value={c.name}>{c.name}</option>)}
               </select>
             </div>
 
@@ -686,7 +699,7 @@ export default function Products() {
                         )}
                       </td>
                       <td>
-                        <div style={{ fontSize: '0.8rem' }}>{p.category}</div>
+                        <div style={{ fontSize: '0.8rem' }}>{namesById.get(p.id)?.join(', ') || 'No collection'}</div>
                         <span style={{ fontSize: '0.7rem', color: '#64748b' }}>Type: {p.productType || 'None'}</span>
                       </td>
                       <td>
@@ -749,7 +762,7 @@ export default function Products() {
                 <Eye size={14} /> Live Store Preview
               </button>
               <button className="btn btn-outline" onClick={() => { setSelectedProductId(''); setIsAddingNew(false); }}>Discard</button>
-              <button className="btn btn-primary" onClick={handleSaveProduct}>Save</button>
+              <button className="btn btn-primary" onClick={handleSaveProduct} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
             </div>
           </div>
 
@@ -1157,13 +1170,18 @@ export default function Products() {
 
                 <div className="form-group">
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
-                    <label className="form-label" style={{ margin: 0 }}>Collections / Category</label>
+                    <label className="form-label" style={{ margin: 0 }}>Main collection</label>
                     <button 
                       type="button"
-                      onClick={() => {
-                        const customCat = prompt("Enter new Collection / Category name:");
-                        if (customCat && customCat.trim()) {
-                          setCategory(customCat.trim());
+                      onClick={async () => {
+                        const name = (prompt('Name of the new collection:') || '').trim();
+                        if (!name) return;
+                        const created = { name, department: null, slug: slugify(name), image: '', description: '', hideOnHome: false, oldSlugs: [] };
+                        const problem = collectionProblem(created, collections);
+                        if (problem) showToast(`Error: ${problem}`, 'error');
+                        else if (await updateLayout({ collectionsList: [...collections, created], collectionsComplete: true })) {
+                          setCategory(name);
+                          showToast(`"${name}" created. Save the product to put it there.`);
                         }
                       }}
                       style={{ fontSize: '0.72rem', color: '#2563eb', border: 'none', background: 'transparent', cursor: 'pointer', fontWeight: '700' }}
@@ -1173,17 +1191,18 @@ export default function Products() {
                   </div>
                   <select 
                     className="form-input" 
-                    value={category} 
+                    value={collections.some(c => categoryValue(c) === category) ? category : ''} 
                     onChange={(e) => setCategory(e.target.value)}
                     style={{ fontSize: '0.85rem' }}
                   >
-                    {!availableCollections.includes(category) && category && (
-                      <option value={category}>{category}</option>
-                    )}
-                    {availableCollections.map(colName => (
-                      <option key={colName} value={colName}>{colName}</option>
+                    <option value="">Automatic, from the title</option>
+                    {collections.map(c => (
+                      <option key={c.slug} value={categoryValue(c)}>{c.name}</option>
                     ))}
                   </select>
+                  <span style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '4px', display: 'block' }}>
+                    Shown on the website in: {collectionNamesOf(withCategory({ ...(isAddingNew ? {} : selectedProduct), title, category })).join(', ') || 'no collection'}
+                  </span>
                 </div>
 
                 <div className="form-group" style={{ marginBottom: 0 }}>

@@ -4,7 +4,8 @@ import { collectionSlug } from '../../routing';
 import { ShieldCheck, Truck, RotateCcw, Award, ArrowRight, HelpCircle } from 'lucide-react';
 import ProductCard, { ProductGridLoading } from './ProductCard';
 import { availableFirst, formatPrice, productsInCollection, imageUrl } from '../../catalog';
-import { DEPARTMENTS, collectionLabel } from '../../departments';
+import { DEPARTMENTS } from '../../departments';
+import { collectionPicture, storeCollections } from '../../collections';
 
 export default function Home({ setActiveTab, setSelectedProductId, layoutOverride, isMobileViewport }) {
   const { layout: contextLayout, storeProducts: products, productsLoaded, storeSettings, blogs, faqs } = useContext(AppContext);
@@ -16,8 +17,8 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
     setActiveTab('catalog');
   };
 
-  // Two saved collections can be names for the same department: show it once
-  const uniqueCollections = (list) => list.filter((c, i) => c?.name && list.findIndex(o => collectionLabel(o?.name) === collectionLabel(c.name)) === i);
+  // As set up in the admin (Products > Collections)
+  const homeCollections = storeCollections(effectiveLayout).filter(c => !c.hideOnHome);
 
   const openCollection = (name) => {
     if (typeof window !== 'undefined') window.__pendingCategory = name;
@@ -119,7 +120,7 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
                   <RotateCcw size={24} />
                 </div>
                 <div>
-                  <h3 style={{ fontSize: '1rem', fontWeight: '700', marginBottom: '0.25rem' }}>7-Day Easy Returns</h3>
+                  <h3 style={{ fontSize: '1rem', fontWeight: '700', marginBottom: '0.25rem' }}>{Number(storeSettings?.returnWindowDays ?? 7) > 0 ? `${Number(storeSettings?.returnWindowDays ?? 7)}-Day Easy Returns` : 'Returns Support'}</h3>
                   <p style={{ fontSize: '0.85rem', color: 'hsl(var(--text-muted))' }}>Hassle-free return collection if you are not fully satisfied with your purchase.</p>
                 </div>
               </div>
@@ -149,17 +150,9 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
         );
 
       case 'collections':
-        // The collections staff chose come first, then every other department that has products.
-        // Services have their own page and button.
-        const collectionsToDisplay = uniqueCollections([
-          ...(effectiveLayout.collectionsList || []),
-          ...DEPARTMENTS.filter(d => d.cover).map(d => ({ name: d.name }))
-        ]).map(col => {
-          const items = availableFirst(productsInCollection(products, col.name));
-          const cover = DEPARTMENTS.find(d => d.name === collectionLabel(col.name))?.cover;
-          // Stock photos don't show what's in the collection: use one of its products instead
-          const ownPhoto = col.image && !col.image.includes('images.unsplash.com') ? col.image : null;
-          return { name: col.name, count: items.length, picture: ownPhoto || (items.find(p => cover?.test(p.title)) || items[0])?.image };
+        const collectionsToDisplay = homeCollections.map(col => {
+          const items = availableFirst(productsInCollection(products, col.name, effectiveLayout));
+          return { name: col.name, count: items.length, picture: collectionPicture(col, items) };
         }).filter(col => col.count > 0 || !productsLoaded);
         const collectionsStyles = getSectionStyles('collections', 64, 1280);
 
@@ -192,7 +185,7 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
                   <span className="department-photo">
                     {col.picture && <img src={imageUrl(col.picture, 300)} alt="" loading="lazy" decoding="async" width="150" height="150" />}
                   </span>
-                  <span className="department-name">{collectionLabel(col.name)}</span>
+                  <span className="department-name">{col.name}</span>
                 </a>
               ))}
             </div>
@@ -287,10 +280,9 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
         );
 
       case 'featured':
-        // One row per collection set up in the admin, skipping any with nothing in it
-        const featuredCollectionsData = (effectiveLayout.collectionsList?.length ? effectiveLayout.collectionsList : [{ name: 'Hospital Bed' }, { name: 'Wheelchairs' }, { name: 'Walkers & Walkstick' }])
-          .filter((c, i, list) => uniqueCollections(list).includes(c))
-          .map(col => ({ name: col.name, productsList: availableFirst(productsInCollection(products, col.name)).slice(0, 4) }))
+        // The first three collections, in the admin's order
+        const featuredCollectionsData = homeCollections
+          .map(col => ({ name: col.name, productsList: availableFirst(productsInCollection(products, col.name, effectiveLayout)).slice(0, 4) }))
           // A row that can't be filled looks broken
           .filter(col => col.productsList.length === 4)
           .slice(0, 3);
@@ -305,8 +297,8 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
             {featuredCollectionsData.map(col => (
               <div key={col.name} style={{ maxWidth: featuredStyles.maxWidth, margin: '0 auto', width: '100%' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', gap: '1rem' }}>
-                  <h2 style={{ fontSize: '1.5rem', fontWeight: '800', color: 'hsl(var(--text-main))', textTransform: 'capitalize' }}>{collectionLabel(col.name)}</h2>
-                  <button type="button" className="link-button" onClick={() => openCollection(col.name)} aria-label={`View all ${collectionLabel(col.name)}`}>
+                  <h2 style={{ fontSize: '1.5rem', fontWeight: '800', color: 'hsl(var(--text-main))', }}>{col.name}</h2>
+                  <button type="button" className="link-button" onClick={() => openCollection(col.name)} aria-label={`View all ${col.name}`}>
                     View all
                   </button>
                 </div>
@@ -508,7 +500,7 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
 
       case 'collection_with_image': {
         const targetCategory = effectiveLayout.colWithImageCategory || 'Mobility Aid';
-        const filteredProds = productsInCollection(products, targetCategory).slice(0, 2);
+        const filteredProds = availableFirst(productsInCollection(products, targetCategory, effectiveLayout)).slice(0, 2);
         const colImgStyles = getSectionStyles('collection_with_image', 64, 1280);
         return (
           <section key="collection_with_image" style={{ padding: colImgStyles.padding, minHeight: colImgStyles.minHeight, maxWidth: colImgStyles.maxWidth, margin: '0 auto' }}>

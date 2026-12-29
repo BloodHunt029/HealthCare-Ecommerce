@@ -1,5 +1,5 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getFirestore, serverTimestamp, deleteField, doc, setDoc, onSnapshot, getDoc, collection, deleteDoc, writeBatch, getDocs, query, where } from 'firebase/firestore';
+import { initializeFirestore, serverTimestamp, deleteField, doc, setDoc, onSnapshot, getDoc, collection, deleteDoc, writeBatch, getDocs, query, where } from 'firebase/firestore';
 import { getFunctions, httpsCallable, connectFunctionsEmulator } from 'firebase/functions';
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 import {
@@ -40,7 +40,8 @@ export const appCheck = recaptchaSiteKey
 if (!appCheck) {
   console.warn('App Check is not configured (VITE_RECAPTCHA_ENTERPRISE_SITE_KEY missing): checkout will be refused once enforcement is on.');
 }
-export const db = getFirestore(app);
+// Without this, one empty field (a product with no reviews) makes Firestore refuse the whole save
+export const db = initializeFirestore(app, { ignoreUndefinedProperties: true });
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 

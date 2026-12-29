@@ -8,6 +8,7 @@
 
 import { maxQuantity } from './cart.js';
 import { departmentsNamed, departmentsOf, isAccessory } from './departments.js';
+import { findCollection, isInCollection } from './collections.js';
 
 /** Status a product needs before shoppers can load it (used in the Firestore query). */
 export const PUBLISHED_STATUS = 'Active';
@@ -77,12 +78,14 @@ const tagNames = (p) => {
 
 /**
  * Products in a collection. The shop's departments (and other names for them) show every product
- * that belongs there, main products first. For any other collection, products staff assigned to it
- * are shown, or products matched by keyword when there are none.
+ * that belongs there, main products first. A collection staff made shows the products they put in it.
+ * Any other name (an old Shopify category) matches categories, or keywords when there are none.
  */
-export function productsInCollection(products, name) {
+export function productsInCollection(products, name, layout) {
   if (!name || name === 'All') return products;
-  const departments = departmentsNamed(name);
+  const collection = findCollection(name, layout);
+  if (collection && !collection.department) return products.filter(p => isInCollection(p, collection));
+  const departments = collection ? [collection.department] : departmentsNamed(name);
   if (departments.length) {
     const placed = products.map(p => [p, departmentsOf(p)]);
     const main = placed.filter(([, d]) => departments.includes(d[0]));

@@ -2,7 +2,8 @@
 //
 // Products came from Shopify with 60 different categories, many blank. Each product is placed by
 // its title, so new imports land in the right place too. To override this for one product, set its
-// category in the admin to one of these names. Nothing here changes what is saved.
+// category in the admin, or add it to or take it out of a collection there (`collections` and
+// `notInCollections` on the product). Names, order and pictures are set in the admin: see collections.js.
 
 // `cover` picks the kind of product whose photo stands for the department
 export const DEPARTMENTS = [
@@ -67,12 +68,6 @@ const BY_KEY = new Map([
 /** The departments a menu item, collection or old Shopify category refers to (usually one or none). */
 export const departmentsNamed = (name) => BY_KEY.get(nameKey(name)) || [];
 
-/** What to call a collection on the page: its department, or its own name without the Shopify path. */
-export const collectionLabel = (name) => {
-  const found = departmentsNamed(name);
-  return found.length === 1 ? found[0] : String(name || '').split('>').pop().trim();
-};
-
 /** Bed accessories are listed after the beds themselves. */
 export const isAccessory = (product) => /mattress|table|tray|back ?rest|turning device|water bed/i.test(String(product?.title || ''))
   && departmentsOf(product)[0] === BEDS;
@@ -82,12 +77,14 @@ const isDepartment = (name) => DEPARTMENTS.some(d => d.name === name);
 /** The departments a product is shown in, main one first. */
 export function departmentsOf(product) {
   const assigned = (Array.isArray(product?.collections) ? product.collections : []).filter(isDepartment);
-  if (isDepartment(product?.category)) return [...new Set([product.category, ...assigned])];
+  const removed = Array.isArray(product?.notInCollections) ? product.notInCollections : [];
+  const kept = (names) => [...new Set(names)].filter(d => d && !removed.includes(d));
+  if (isDepartment(product?.category)) return kept([product.category, ...assigned]);
 
   const title = String(product?.title || '').toLowerCase().trim();
   const main = TITLE_RULES.find(([, pattern]) => pattern.test(title))?.[0]
     || (departmentsNamed(product?.category).length === 1 ? departmentsNamed(product.category)[0] : null);
   // Wheelchairs and walkers with a commode belong in both places
   const also = (main === WHEELCHAIRS || main === WALKERS) && /commode|toilet|potty|shower/.test(title) ? [COMMODE] : [];
-  return [...new Set([main, ...also, ...assigned].filter(Boolean))];
+  return kept([main, ...also, ...assigned]);
 }

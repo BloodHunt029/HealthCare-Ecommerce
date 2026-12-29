@@ -1,5 +1,8 @@
 import React, { useContext, useState, useRef, useEffect } from 'react';
 import { AppContext } from '../../context/AppContext';
+import { findCollection, storeCollections } from '../../collections';
+import { readImage } from './readImage';
+import { useEdits } from './useEdits';
 import Home from '../Storefront/Home';
 import Navbar from '../Storefront/Navbar';
 import { 
@@ -9,158 +12,113 @@ import {
   Eye, EyeOff, Maximize2, ExternalLink, CheckCircle2
 } from 'lucide-react';
 
-export default function OnlineStore() {
+export default function OnlineStore({ setActiveAdminTab }) {
   const { 
     layout, updateLayout, blogs, addBlog, deleteBlog, 
-    faqs, addFAQ, deleteFAQ, storeSettings, showToast 
+    faqs, addFAQ, deleteFAQ, storeSettings, showToast, showConfirm
   } = useContext(AppContext);
   
   const [selectedSection, setSelectedSection] = useState(null); // header_branding | hero | trust | collections | slideshow | featured_collection | video | faq | blog | footer | branding | image_banner | collection_with_image | rich_text
   const [viewportMode, setViewportMode] = useState('desktop'); // desktop | mobile
-  const [sectionsOrderList, setSectionsOrderList] = useState(layout.sectionsOrder || ['hero', 'trust', 'collections', 'featured', 'video', 'blog']);
-  const [hiddenSections, setHiddenSections] = useState(layout.hiddenSections || []);
   const [showAddMenu, setShowAddMenu] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [addMenuTab, setAddMenuTab] = useState('sections'); // sections | apps
+  const [saving, setSaving] = useState(false);
   const addMenuRef = useRef(null);
-  
-  // Edit Form States
-  const [logoText, setLogoText] = useState(layout.logoText);
-  const [announcementBar, setAnnouncementBar] = useState(layout.announcementBar);
-  const [heroTitle, setHeroTitle] = useState(layout.heroTitle);
-  const [heroSubtitle, setHeroSubtitle] = useState(layout.heroSubtitle);
-  const [bannerTitle, setBannerTitle] = useState(layout.bannerTitle || 'PURCHASE WITH CONFIDENCE.');
-  const [bannerSubtitle, setBannerSubtitle] = useState(layout.bannerSubtitle || 'Visit Our Showroom For A Complimentary Test Drive And Find Your Perfect Fit');
-  const [bannerImage, setBannerImage] = useState(layout.bannerImage || '');
-  const [collectionsList, setCollectionsList] = useState(layout.collectionsList || []);
-  const [themeColors, setThemeColors] = useState(layout.themeColors || 'teal');
-  const [productListColor, setProductListColor] = useState(layout.productListColor || 'white');
-  const [promoVideoUrl, setPromoVideoUrl] = useState(layout.promoVideoUrl || '');
-  const [footerText, setFooterText] = useState(layout.footerText || 'Trusted home patient care support, mobility aids, clinical diagnostic devices sales and supply hub in Chennai.');
-  const [footerSupportTitle, setFooterSupportTitle] = useState(layout.footerSupportTitle || 'Support Hub');
-  const [footerContactTitle, setFooterContactTitle] = useState(layout.footerContactTitle || 'Contact Info');
-  const [footerContactAddress, setFooterContactAddress] = useState(layout.footerContactAddress || 'AyuMedCare, Besant Nagar, Chennai, TN 600090');
-  const [footerContactPhone, setFooterContactPhone] = useState(layout.footerContactPhone || '+91 93425 63200');
-  const [footerContactEmail, setFooterContactEmail] = useState(layout.footerContactEmail || 'support@aeoncare.in');
-  const [footerCopyrightText, setFooterCopyrightText] = useState(layout.footerCopyrightText || '© 2026 AyuMedCare. All rights reserved.');
-  const [navigationTabs, setNavigationTabs] = useState(layout.navigationTabs || [
-    { id: 'home', label: 'Home' },
-    { id: 'catalog', label: 'Shop Catalog' },
-    { id: 'services', label: 'Care Services' },
-    { id: 'blog', label: 'Blog & FAQs' },
-    { id: 'userPortal', label: 'My Account' }
-  ]);
-  
-  // New Customizable Sections States
-  const [imageBannerImage, setImageBannerImage] = useState(layout.imageBannerImage || '');
-  const [imageBannerTitle, setImageBannerTitle] = useState(layout.imageBannerTitle || '');
-  const [imageBannerSubtitle, setImageBannerSubtitle] = useState(layout.imageBannerSubtitle || '');
-  const [colWithImageImage, setColWithImageImage] = useState(layout.colWithImageImage || '');
-  const [colWithImageTitle, setColWithImageTitle] = useState(layout.colWithImageTitle || '');
-  const [colWithImageCategory, setColWithImageCategory] = useState(layout.colWithImageCategory || 'Mobility Aid');
-  const [richTextHeading, setRichTextHeading] = useState(layout.richTextHeading || '');
-  const [richTextBody, setRichTextBody] = useState(layout.richTextBody || '');
-  const [productsPerPage, setProductsPerPage] = useState(layout.productsPerPage || 20);
-  
-  // Section Sizes & Spacing State
-  const [sectionSizes, setSectionSizes] = useState(layout.sectionSizes || {});
 
-  // Dynamic Unsaved Changes state
-  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
-  const markDirty = () => setHasUnsavedChanges(true);
-
-  const isInitialized = useRef(false);
-  const lastSyncedUpdatedAt = useRef(null);
-
-  const resetFormFromLayout = () => {
-    setLogoText(layout.logoText || 'AyuMedCare');
-    setAnnouncementBar(layout.announcementBar || '');
-    setHeroTitle(layout.heroTitle || '');
-    setHeroSubtitle(layout.heroSubtitle || '');
-    setBannerTitle(layout.bannerTitle || '');
-    setBannerSubtitle(layout.bannerSubtitle || '');
-    setBannerImage(layout.bannerImage || '');
-    setCollectionsList(layout.collectionsList || []);
-    setThemeColors(layout.themeColors || 'teal');
-    setProductListColor(layout.productListColor || 'white');
-    setPromoVideoUrl(layout.promoVideoUrl || '');
-    setFooterText(layout.footerText || storeSettings?.slogan || 'Trusted home patient care support, mobility aids, clinical diagnostic devices sales and supply hub in Chennai.');
-    setFooterSupportTitle(layout.footerSupportTitle || 'Support Hub');
-    setFooterContactTitle(layout.footerContactTitle || 'Contact Info');
-    setFooterContactAddress(layout.footerContactAddress || (storeSettings?.addressLine1 ? `${storeSettings.storeName}, ${storeSettings.addressLine1}, ${storeSettings.addressLine2 ? storeSettings.addressLine2 + ', ' : ''}${storeSettings.city}, ${storeSettings.state} - ${storeSettings.pincode}` : 'AyuMedCare, Besant Nagar, Chennai, TN 600090'));
-    setFooterContactPhone(layout.footerContactPhone || storeSettings?.storePhone || '+91 93425 63200');
-    setFooterContactEmail(layout.footerContactEmail || storeSettings?.storeEmail || 'support@aeoncare.in');
-    setFooterCopyrightText(layout.footerCopyrightText || '© 2026 AyuMedCare. All rights reserved.');
-    setNavigationTabs(layout.navigationTabs || []);
-    setSectionsOrderList(layout.sectionsOrder || ['hero', 'trust', 'collections', 'featured', 'video', 'blog']);
-    setHiddenSections(layout.hiddenSections || []);
-    setImageBannerImage(layout.imageBannerImage || '');
-    setImageBannerTitle(layout.imageBannerTitle || '');
-    setImageBannerSubtitle(layout.imageBannerSubtitle || '');
-    setColWithImageImage(layout.colWithImageImage || '');
-    setColWithImageTitle(layout.colWithImageTitle || '');
-    setColWithImageCategory(layout.colWithImageCategory || 'Mobility Aid');
-    setRichTextHeading(layout.richTextHeading || '');
-    setRichTextBody(layout.richTextBody || '');
-    setProductsPerPage(layout.productsPerPage || 20);
-    setSectionSizes(layout.sectionSizes || {});
-    setHasUnsavedChanges(false);
+  // What the website shows now. Fields edited here are kept on top of it until they are saved.
+  const saved = {
+    logoText: layout.logoText || 'AyuMedCare',
+    announcementBar: layout.announcementBar || '',
+    heroTitle: layout.heroTitle || '',
+    heroSubtitle: layout.heroSubtitle || '',
+    bannerTitle: layout.bannerTitle || '',
+    bannerSubtitle: layout.bannerSubtitle || '',
+    bannerImage: layout.bannerImage || '',
+    promoVideoUrl: layout.promoVideoUrl || '',
+    footerText: layout.footerText || storeSettings?.slogan || '',
+    footerSupportTitle: layout.footerSupportTitle || 'Support Hub',
+    footerContactTitle: layout.footerContactTitle || 'Contact Info',
+    footerContactAddress: layout.footerContactAddress || [storeSettings?.storeName, storeSettings?.addressLine1, storeSettings?.addressLine2, storeSettings?.city].filter(Boolean).join(', '),
+    footerContactPhone: layout.footerContactPhone || storeSettings?.storePhone || '',
+    footerContactEmail: layout.footerContactEmail || storeSettings?.storeEmail || '',
+    footerCopyrightText: layout.footerCopyrightText || '© 2026 AyuMedCare. All rights reserved.',
+    navigationTabs: layout.navigationTabs || [],
+    sectionsOrder: layout.sectionsOrder || ['hero', 'trust', 'collections', 'featured', 'video', 'blog'],
+    hiddenSections: layout.hiddenSections || [],
+    imageBannerImage: layout.imageBannerImage || '',
+    imageBannerTitle: layout.imageBannerTitle || '',
+    imageBannerSubtitle: layout.imageBannerSubtitle || '',
+    colWithImageImage: layout.colWithImageImage || '',
+    colWithImageTitle: layout.colWithImageTitle || '',
+    colWithImageCategory: layout.colWithImageCategory || 'Wheelchairs',
+    richTextHeading: layout.richTextHeading || '',
+    richTextBody: layout.richTextBody || '',
+    productsPerPage: layout.productsPerPage || 20,
+    sectionSizes: layout.sectionSizes || {}
   };
-
-  // Sync layout form state on initial mount or when a new Firestore update arrives
-  useEffect(() => {
-    if (layout) {
-      const isNewDbUpdate = Boolean(layout.updatedAt && layout.updatedAt !== lastSyncedUpdatedAt.current);
-      if (!isInitialized.current || isNewDbUpdate) {
-        isInitialized.current = true;
-        if (layout.updatedAt) lastSyncedUpdatedAt.current = layout.updatedAt;
-        resetFormFromLayout();
-      }
-    }
-  }, [layout, storeSettings]);
+  const { values, changes, dirty: hasUnsavedChanges, set, clear } = useEdits(saved);
+  const {
+    logoText, announcementBar, heroTitle, heroSubtitle, bannerTitle, bannerSubtitle, bannerImage, promoVideoUrl,
+    footerText, footerSupportTitle, footerContactTitle, footerContactAddress, footerContactPhone, footerContactEmail, footerCopyrightText,
+    navigationTabs, sectionsOrder: sectionsOrderList, hiddenSections, imageBannerImage, imageBannerTitle, imageBannerSubtitle,
+    colWithImageImage, colWithImageTitle, colWithImageCategory, richTextHeading, richTextBody, productsPerPage, sectionSizes
+  } = values;
+  const themeColors = layout.themeColors || 'teal';
+  const productListColor = layout.productListColor || 'white';
+  const setHiddenSections = set('hiddenSections');
+  const setSectionSizes = set('sectionSizes');
+  const setSectionsOrderList = set('sectionsOrder');
+  const setProductsPerPage = set('productsPerPage');
+  const setLogoText = set('logoText');
+  const setAnnouncementBar = set('announcementBar');
+  const setNavigationTabs = set('navigationTabs');
+  const setHeroTitle = set('heroTitle');
+  const setHeroSubtitle = set('heroSubtitle');
+  const setBannerImage = set('bannerImage');
+  const setBannerTitle = set('bannerTitle');
+  const setBannerSubtitle = set('bannerSubtitle');
+  const setImageBannerImage = set('imageBannerImage');
+  const setImageBannerTitle = set('imageBannerTitle');
+  const setImageBannerSubtitle = set('imageBannerSubtitle');
+  const setColWithImageImage = set('colWithImageImage');
+  const setColWithImageTitle = set('colWithImageTitle');
+  const setColWithImageCategory = set('colWithImageCategory');
+  const setRichTextHeading = set('richTextHeading');
+  const setRichTextBody = set('richTextBody');
+  const setPromoVideoUrl = set('promoVideoUrl');
+  const setFooterText = set('footerText');
+  const setFooterSupportTitle = set('footerSupportTitle');
+  const setFooterContactTitle = set('footerContactTitle');
+  const setFooterContactAddress = set('footerContactAddress');
+  const setFooterContactPhone = set('footerContactPhone');
+  const setFooterContactEmail = set('footerContactEmail');
+  const setFooterCopyrightText = set('footerCopyrightText');
+  const collections = storeCollections(layout);
+  const collectionOptions = (current) => (
+    <>
+      {collections.map(c => <option key={c.slug} value={c.name}>{c.name}</option>)}
+      {current && !['All', 'home', 'services', 'blog', 'userPortal'].includes(current) && !collections.some(c => c.name === current) && <option value={current}>{current} (old name)</option>}
+    </>
+  );
+  // Menus saved with an older name for a collection show the collection they open
+  const currentName = (name) => findCollection(name, layout)?.name || name;
 
   const handleDiscardChanges = () => {
-    resetFormFromLayout();
-    showToast?.('Unsaved theme changes discarded.', 'info');
+    clear();
+    showToast('Unsaved changes discarded.', 'info');
   };
 
-  const handleSaveAll = (e) => {
+  const handleSaveAll = async (e) => {
     if (e) e.preventDefault();
-    updateLayout({
-      logoText,
-      announcementBar,
-      heroTitle,
-      heroSubtitle,
-      bannerTitle,
-      bannerSubtitle,
-      bannerImage,
-      collectionsList,
-      themeColors,
-      productListColor,
-      promoVideoUrl,
-      footerText,
-      footerSupportTitle,
-      footerContactTitle,
-      footerContactAddress,
-      footerContactPhone,
-      footerContactEmail,
-      footerCopyrightText,
-      sectionsOrder: sectionsOrderList,
-      hiddenSections,
-      sectionSizes,
-      imageBannerImage,
-      imageBannerTitle,
-      imageBannerSubtitle,
-      colWithImageImage,
-      colWithImageTitle,
-      colWithImageCategory,
-      richTextHeading,
-      richTextBody,
-      productsPerPage: Number(productsPerPage) || 20,
-      navigationTabs
-    });
-    setHasUnsavedChanges(false);
-    showToast?.('Theme settings saved and synced successfully to the live storefront!', 'success');
+    if (!hasUnsavedChanges) return showToast('Nothing to save: the website already shows this.', 'info');
+    setSaving(true);
+    const done = 'productsPerPage' in changes ? { ...changes, productsPerPage: Number(changes.productsPerPage) || 20 } : changes;
+    const ok = await updateLayout(done);
+    setSaving(false);
+    if (!ok) return;
+    clear(changes);
+    showToast('Saved. The website now shows your changes.');
   };
 
   // FAQ local form state
@@ -400,35 +358,10 @@ export default function OnlineStore() {
   }, []);
 
   // Image File Uploader Helper with Canvas Compression (Fits within Firestore 1MB limits)
-  const handleJpgUpload = (e, callback) => {
+  const handleJpgUpload = async (e, callback) => {
     const file = e.target.files[0];
     if (!file) return;
-    
-    const fileName = file.name.toLowerCase();
-    if (!file.type.startsWith('image/') && !fileName.endsWith('.jpg') && !fileName.endsWith('.jpeg') && !fileName.endsWith('.png') && !fileName.endsWith('.webp')) {
-      alert('Invalid file format. Please upload image files (JPG/PNG/WEBP)!');
-      return;
-    }
-    
-    const reader = new FileReader();
-    reader.onload = (evt) => {
-      const img = new window.Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        const MAX_WIDTH = 1000;
-        const scale = Math.min(1, MAX_WIDTH / img.width);
-        canvas.width = img.width * scale;
-        canvas.height = img.height * scale;
-
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-
-        const compressedBase64 = canvas.toDataURL('image/jpeg', 0.7);
-        callback(compressedBase64);
-      };
-      img.src = evt.target.result;
-    };
-    reader.readAsDataURL(file);
+    try { callback(await readImage(file)); } catch (err) { showToast(`Error: ${err.message}`, 'error'); }
   };
 
   // Section List Mutation Helpers
@@ -476,7 +409,7 @@ export default function OnlineStore() {
   const handleAddFaq = (e) => {
     e.preventDefault();
     if (!faqQ || !faqAns) return;
-    addFAQ({ question: faqQ, answer: faqAns, category: 'Returns' });
+    addFAQ({ question: faqQ, answer: faqAns });
     setFaqQ('');
     setFaqAns('');
   };
@@ -608,7 +541,7 @@ export default function OnlineStore() {
                 onClick={handleSaveAll}
                 style={{ backgroundColor: '#2563eb', color: '#ffffff', border: 'none', padding: '0.4rem 1.15rem', borderRadius: '6px', fontSize: '0.78rem', fontWeight: '700', cursor: 'pointer', boxShadow: '0 2px 4px rgba(37, 99, 235, 0.2)' }}
               >
-                Save Theme
+                {saving ? 'Saving…' : 'Save Theme'}
               </button>
             </div>
           ) : (
@@ -960,9 +893,7 @@ export default function OnlineStore() {
                           key={opt.id}
                           type="button"
                           onClick={() => {
-                            setThemeColors(opt.id);
                             updateLayout({ themeColors: opt.id });
-                            markDirty();
                           }}
                           style={{
                             display: 'flex',
@@ -998,9 +929,7 @@ export default function OnlineStore() {
                           key={opt.id}
                           type="button"
                           onClick={() => {
-                            setProductListColor(opt.id);
                             updateLayout({ productListColor: opt.id });
-                            markDirty();
                           }}
                           style={{
                             display: 'flex',
@@ -1060,8 +989,7 @@ export default function OnlineStore() {
                               onClick={() => {
                                 const updated = { ...activeWidgets, [w.key]: !isEnabled };
                                 updateLayout({ adminDashboardWidgets: updated });
-                                markDirty();
-                              }}
+                                  }}
                               style={{
                                 padding: '2px 8px',
                                 borderRadius: '12px',
@@ -1173,7 +1101,7 @@ export default function OnlineStore() {
                               <label className="form-label" style={{ fontWeight: '700', fontSize: '0.8rem' }}>Select Collection / Link Target</label>
                               <select
                                 className="form-input"
-                                value={tab.collection || (tab.id === 'home' ? 'home' : tab.id === 'services' ? 'services' : tab.id === 'blog' ? 'blog' : tab.id === 'userPortal' ? 'userPortal' : 'All')}
+                                value={currentName(tab.collection) || (tab.id === 'home' ? 'home' : tab.id === 'services' ? 'services' : tab.id === 'blog' ? 'blog' : tab.id === 'userPortal' ? 'userPortal' : 'All')}
                                 onChange={(e) => {
                                   const updated = [...navigationTabs];
                                   updated[idx] = { ...updated[idx], collection: e.target.value };
@@ -1181,24 +1109,9 @@ export default function OnlineStore() {
                                 }}
                                 style={{ fontSize: '0.8rem' }}
                               >
-                                <optgroup label="Main Collections">
-                                  <option value="All">All Collections (Full Catalog)</option>
-                                  <option value="Home Care">Home Care</option>
-                                  <option value="Mobility Aid">Mobility Aid</option>
-                                  <option value="Medical Devices">Medical Devices</option>
-                                  <option value="Surgicals & PPE">Surgicals & PPE</option>
-                                </optgroup>
-                                <optgroup label="Popular Equipment Collections">
-                                  <option value="Hospital Bed">Hospital Bed Collection</option>
-                                  <option value="Walkers & Walkstick">Walkers & Walkstick Collection</option>
-                                  <option value="Wheelchairs">Wheelchairs Collection</option>
-                                  <option value="Respiratory Care">Respiratory Care Collection</option>
-                                  <option value="Diagnostics">Diagnostics Collection</option>
-                                </optgroup>
-                                <optgroup label="Featured Category Highlights">
-                                  {collectionsList.map(c => (
-                                    <option key={c.name} value={c.name}>{c.name}</option>
-                                  ))}
+                                <optgroup label="Collections">
+                                  <option value="All">All products</option>
+                                  {collectionOptions(currentName(tab.collection))}
                                 </optgroup>
                                 <optgroup label="Store Pages">
                                   <option value="home">Home Page</option>
@@ -1262,155 +1175,18 @@ export default function OnlineStore() {
                   </div>
                 )}
 
-                {/* Circular collections list edit & SEO metadata */}
                 {selectedSection === 'collections' && (
                   <div>
-                    {renderVisibilityBanner('collections', 'Circular Collections List')}
+                    {renderVisibilityBanner('collections', 'Shop by category')}
                     {renderSectionSizeControls('collections')}
-                    <h4 style={{ fontSize: '0.9rem', fontWeight: '800', marginBottom: '0.5rem', color: '#1e293b' }}>Featured Collections & SEO Settings</h4>
-                    <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block', marginBottom: '1.25rem' }}>
-                      Configure category names, cover photos, meta titles, descriptions, and URL handles for Google search optimization:
-                    </span>
-                    {collectionsList.map((col, idx) => (
-                      <div key={idx} style={{ padding: '1rem', border: '1px solid #e2e8f0', borderRadius: '8px', marginBottom: '1.25rem', backgroundColor: '#ffffff', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
-                        
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', borderBottom: '1px solid #f1f5f9', paddingBottom: '0.5rem' }}>
-                          <strong style={{ fontSize: '0.85rem', color: '#1e293b' }}>Collection #{idx + 1}: {col.name}</strong>
-                        </div>
-
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '0.75rem' }}>
-                          <div className="form-group" style={{ marginBottom: 0 }}>
-                            <label className="form-label" style={{ fontWeight: '700' }}>Collection Name</label>
-                            <input 
-                              type="text" 
-                              className="form-input" 
-                              value={col.name} 
-                              onChange={(e) => {
-                                const updated = [...collectionsList];
-                                updated[idx].name = e.target.value;
-                                if (!updated[idx].slug) {
-                                  updated[idx].slug = e.target.value.toLowerCase().replace(/ /g, '-').replace(/[^\w-]/g, '');
-                                }
-                                setCollectionsList(updated);
-                              }} 
-                            />
-                          </div>
-
-                          <div className="form-group" style={{ marginBottom: 0 }}>
-                            <label className="form-label" style={{ fontWeight: '700' }}>Cover Image (JPG)</label>
-                            <input 
-                              type="file" 
-                              accept=".jpg,.jpeg"
-                              onChange={(e) => handleJpgUpload(e, (dataUrl) => {
-                                const updated = [...collectionsList];
-                                updated[idx].image = dataUrl;
-                                setCollectionsList(updated);
-                              })}
-                              style={{ fontSize: '0.7rem', marginTop: '0.25rem', display: 'block', width: '100%' }}
-                            />
-                            {col.image && (
-                              <div style={{ marginTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                <div style={{ width: '42px', height: '42px', borderRadius: '50%', backgroundColor: '#f8fafc', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid #cbd5e1' }}>
-                                  <img src={col.image} alt={col.name} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
-                                </div>
-                                <span style={{ fontSize: '0.7rem', color: '#64748b' }}>Storefront Preview</span>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Search Engine Listing Card for Collection (Identical to Product Page SEO) */}
-                        <div style={{ backgroundColor: '#ffffff', padding: '1rem', borderRadius: '8px', border: '1px solid #cbd5e1', marginTop: '1rem' }}>
-                          <h5 style={{ fontSize: '0.85rem', fontWeight: '800', color: '#1e293b', marginBottom: '1rem' }}>Search engine listing</h5>
-                          
-                          {/* SERP Snippet Preview */}
-                          <div style={{ marginBottom: '1.25rem', backgroundColor: '#f8fafc', padding: '0.75rem', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
-                            <div style={{ color: '#5f6368', fontSize: '11px', marginBottom: '2px' }}>
-                              https://{storeSettings?.domain || 'health-care-ecommerce.vercel.app'}/collections/{col.slug || col.name.toLowerCase().replace(/ /g, '-').replace(/[^\w-]/g, '')}
-                            </div>
-                            <h6 style={{ color: '#1a0dab', fontSize: '15px', fontWeight: 'normal', margin: 0 }}>
-                              {col.metaTitle || `${col.name} Collection - Buy Online | ${storeSettings?.storeName || 'Store'}`}
-                            </h6>
-                            <p style={{ color: '#4d5156', margin: '4px 0 0', fontSize: '12px', lineHeight: '1.4' }}>
-                              {col.metaDescription || `Explore top-rated ${col.name} medical supplies, clinical equipment, and patient care essentials with doorstep setup in Chennai.`}
-                            </p>
-                          </div>
-
-                          <div className="form-group">
-                            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                              <label className="form-label">Page title</label>
-                              <span style={{ fontSize: '0.7rem', color: '#64748b' }}>{(col.metaTitle || '').length} of 70 characters used</span>
-                            </div>
-                            <input 
-                              type="text" 
-                              className="form-input" 
-                              placeholder={`${col.name} Collection - Buy Online | AyuMedCare`}
-                              value={col.metaTitle || ''} 
-                              onChange={(e) => {
-                                const updated = [...collectionsList];
-                                updated[idx].metaTitle = e.target.value;
-                                setCollectionsList(updated);
-                              }} 
-                              maxLength={70}
-                            />
-                          </div>
-
-                          <div className="form-group">
-                            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                              <label className="form-label">Meta description</label>
-                              <span style={{ fontSize: '0.7rem', color: '#64748b' }}>{(col.metaDescription || '').length} of 320 characters used</span>
-                            </div>
-                            <textarea 
-                              className="form-input" 
-                              style={{ minHeight: '65px', fontFamily: 'inherit' }}
-                              placeholder={`Explore top-rated ${col.name} medical supplies with doorstep setup.`}
-                              value={col.metaDescription || ''} 
-                              onChange={(e) => {
-                                const updated = [...collectionsList];
-                                updated[idx].metaDescription = e.target.value;
-                                setCollectionsList(updated);
-                              }} 
-                              maxLength={320}
-                            ></textarea>
-                          </div>
-
-                          <div className="form-group" style={{ marginBottom: 0 }}>
-                            <label className="form-label">URL handle</label>
-                            <input 
-                              type="text" 
-                              className="form-input" 
-                              placeholder={col.name.toLowerCase().replace(/ /g, '-').replace(/[^\w-]/g, '')}
-                              value={col.slug || ''} 
-                              onChange={(e) => {
-                                const updated = [...collectionsList];
-                                updated[idx].slug = e.target.value.toLowerCase().replace(/ /g, '-').replace(/[^\w-]/g, '');
-                                setCollectionsList(updated);
-                              }} 
-                            />
-                          </div>
-                        </div>
-
-                      </div>
-                    ))}
-
-                    <button 
-                      type="button"
-                      className="btn btn-outline"
-                      onClick={() => {
-                        setCollectionsList(prev => [
-                          ...prev,
-                          { 
-                            name: 'New Collection', 
-                            image: 'https://images.unsplash.com/photo-1581594693702-fbdc51b2763b?w=200',
-                            metaTitle: 'New Collection - Buy Online | AyuMedCare',
-                            metaDescription: 'Explore top-rated medical equipment and home care products online.',
-                            slug: `collection-${Date.now().toString().slice(-4)}`
-                          }
-                        ]);
-                      }}
-                      style={{ width: '100%', borderStyle: 'dashed', marginTop: '0.5rem' }}
-                    >
-                      + Add Collection Category
+                    <p style={{ fontSize: '0.8rem', color: '#475569', marginBottom: '0.75rem' }}>This section shows your collections, in this order:</p>
+                    <ol style={{ fontSize: '0.8rem', paddingLeft: '1.25rem', marginBottom: '1rem', lineHeight: 1.7 }}>
+                      {collections.map(c => <li key={c.slug} style={c.hideOnHome ? { color: '#94a3b8' } : undefined}>{c.name}{c.hideOnHome ? ' (not on the home page)' : ''}</li>)}
+                    </ol>
+                    <button type="button" className="btn btn-outline" style={{ width: '100%' }} onClick={() => (hasUnsavedChanges
+                      ? showConfirm('Leave without saving?', 'Your unsaved changes on this page will be lost.', () => setActiveAdminTab('collections'), 'Leave')
+                      : setActiveAdminTab('collections'))}>
+                      Edit names, pictures and order in Collections
                     </button>
                   </div>
                 )}
@@ -1503,14 +1279,11 @@ export default function OnlineStore() {
                       <label className="form-label">Spotlight Collection Category</label>
                       <select 
                         className="form-input" 
-                        value={colWithImageCategory} 
+                        value={currentName(colWithImageCategory)} 
                         onChange={(e) => setColWithImageCategory(e.target.value)}
                         style={{ fontSize: '0.8rem' }}
                       >
-                        <option value="Home Care">Home Care</option>
-                        <option value="Mobility Aid">Mobility Aid</option>
-                        <option value="Medical Devices">Medical Devices</option>
-                        <option value="Surgicals & PPE">Surgicals & PPE</option>
+                        {collectionOptions(currentName(colWithImageCategory))}
                       </select>
                     </div>
                   </div>
@@ -1724,7 +1497,7 @@ export default function OnlineStore() {
                   style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContext: 'center', justifyContent: 'center', gap: '0.5rem' }} 
                   className="btn btn-primary"
                 >
-                  <Save size={16} /> Save Changes
+                  <Save size={16} /> {saving ? 'Saving…' : 'Save Changes'}
                 </button>
               </div>
             </div>
@@ -1834,36 +1607,8 @@ export default function OnlineStore() {
         {(() => {
           const liveEditingLayout = {
             ...layout,
-            isMobileViewport: viewportMode === 'mobile',
-            logoText,
-            announcementBar,
-            heroTitle,
-            heroSubtitle,
-            bannerTitle,
-            bannerSubtitle,
-            bannerImage,
-            collectionsList,
-            themeColors,
-            promoVideoUrl,
-            footerText,
-            footerSupportTitle,
-            footerContactTitle,
-            footerContactAddress,
-            footerContactPhone,
-            footerContactEmail,
-            footerCopyrightText,
-            sectionsOrder: sectionsOrderList,
-            hiddenSections,
-            sectionSizes,
-            imageBannerImage,
-            imageBannerTitle,
-            imageBannerSubtitle,
-            colWithImageImage,
-            colWithImageTitle,
-            colWithImageCategory,
-            richTextHeading,
-            richTextBody,
-            navigationTabs
+            ...values,
+            isMobileViewport: viewportMode === 'mobile'
           };
 
           return (
