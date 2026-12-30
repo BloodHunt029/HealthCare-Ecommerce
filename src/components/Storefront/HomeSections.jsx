@@ -6,7 +6,6 @@ import { collectionPicture, findCollection } from '../../collections';
 import { departmentsOf } from '../../departments';
 import { isRental, maxQuantity } from '../../cart';
 import { pick, recentList } from '../../deviceLists';
-import { HERO_CHOICES } from '../../homeSections';
 import ProductCard from './ProductCard';
 import ProductPhoto from './ProductPhoto';
 
@@ -17,14 +16,14 @@ const Row = ({ title, action, children }) => (
   </section>
 );
 
-export function Hero({ layout, narrow, onCollection, onAll, onServices }) {
+export function Hero({ layout, narrow, onAll, onServices }) {
   const { storeProducts: products, productsLoaded } = useContext(AppContext);
-  const choices = useMemo(() => HERO_CHOICES.map(c => {
-    const collection = findCollection(c.collection, layout);
-    const items = collection ? availableFirst(productsInCollection(products, collection.name, layout)) : [];
-    return { ...c, name: collection?.name, picture: collection && collectionPicture(collection, items), count: items.length };
-  }).filter(c => c.name && (c.count > 0 || !productsLoaded)), [products, productsLoaded, layout]);
-  const photo = layout.heroImage || choices[0]?.picture;
+  // Until staff upload their own photo, show a hospital bed
+  const picture = useMemo(() => {
+    const beds = findCollection('Hospital Beds & Mattresses', layout);
+    return beds && collectionPicture(beds, availableFirst(productsInCollection(products, beds.name, layout)));
+  }, [products, layout]);
+  const photo = layout.heroImage || picture;
 
   return (
     <section className={`hero${narrow ? ' narrow' : ''}`}>
@@ -38,15 +37,6 @@ export function Hero({ layout, narrow, onCollection, onAll, onServices }) {
           </div>
         </div>
         <div className={`hero-photo${layout.heroImage ? ' own' : ''}`}>{(photo || productsLoaded) ? <ProductPhoto src={photo} size={520} width={900} eager /> : <div className="skeleton" />}</div>
-      </div>
-      <div className="hero-choices">
-        {choices.map(c => (
-          <button key={c.title} type="button" onClick={() => onCollection(c.name)}>
-            <ProductPhoto src={c.picture} size={84} eager />
-            <span><strong>{c.title}</strong><small>{c.text}</small></span>
-            <ArrowRight size={18} aria-hidden="true" />
-          </button>
-        ))}
       </div>
     </section>
   );

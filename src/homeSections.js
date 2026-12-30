@@ -14,9 +14,3 @@ export function homeSections(layout) {
   }
   return list;
 }
-
-export const HERO_CHOICES = [
-  { title: 'Coming home from hospital', text: 'Beds, mattresses and backrests', collection: 'Hospital Beds & Mattresses' },
-  { title: 'Help with moving around', text: 'Wheelchairs for home and travel', collection: 'Wheelchairs' },
-  { title: 'Daily care', text: 'Diapers, underpads and wipes', collection: 'Adult Diapers & Underpads' }
-];

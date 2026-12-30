@@ -1798,14 +1798,6 @@ a.product-card-add { display: inline-flex; align-items: center; justify-content:
 .hero-photo img { width: 100%; height: 100%; min-height: 0; object-fit: contain; padding: 1rem; }
 .hero-photo.own img { object-fit: cover; padding: 0; }
 .hero-photo .skeleton { width: 100%; height: 100%; }
-.hero-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin-top: 1rem; }
-.hero-choices button { display: flex; align-items: center; gap: 0.9rem; padding: 0.75rem 1rem; border: 1px solid hsl(var(--border)); border-radius: var(--radius-lg); background: hsl(var(--card)); text-align: left; transition: border-color var(--transition-fast); }
-.hero-choices button:hover { border-color: hsl(var(--primary)); }
-.hero-choices img { width: 84px; height: 84px; object-fit: contain; flex-shrink: 0; background: #fff; }
-.hero-choices button > span:not(.no-photo) { flex: 1; min-width: 0; }
-.hero-choices strong { display: block; font-size: 1.05rem; line-height: 1.3; }
-.hero-choices small { display: block; margin-top: 0.2rem; font-size: 0.875rem; line-height: 1.4; color: hsl(var(--text-muted)); }
-.hero-choices svg { flex-shrink: 0; color: hsl(var(--primary)); }
 .home-row { width: 100%; max-width: 1280px; margin: 0 auto; padding: 2rem 1.5rem; }
 .home-row-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.1rem; }
 .home-row-head h2 { font-size: 1.5rem; font-weight: 800; }
@@ -1832,8 +1824,6 @@ a.product-card-add { display: inline-flex; align-items: center; justify-content:
   .hero-actions { gap: 0.5rem; }
   .hero-actions .btn { padding: 0 0.9rem; font-size: 0.9rem; min-height: 46px; flex: 1 1 auto; }
   .gallery-view { height: 290px; }
-  .hero-choices { grid-template-columns: 1fr; gap: 0.6rem; margin-top: 0.75rem; }
-  .hero-choices img, .hero-choices .no-photo { width: 64px !important; height: 64px; }
   .home-row { padding: 1.5rem 0.85rem; }
   .compare-bar { left: 0.5rem; right: 0.5rem; bottom: 70px; transform: none; gap: 0.6rem; }
   .product-card .compare-toggle { gap: 0; padding: 0 0.55rem; font-size: 0.68rem; }
@@ -1846,4 +1836,4 @@ a.product-card-add { display: inline-flex; align-items: center; justify-content:
   .pdp-title { font-size: 1.35rem; }
 }
 .is-mobile-preview .shop-menu-button { display: none; }
-.hero.narrow .hero-top, .hero.narrow .hero-choices { grid-template-columns: 1fr; }
+.hero.narrow .hero-top { grid-template-columns: 1fr; }

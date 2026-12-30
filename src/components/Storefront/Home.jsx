@@ -72,7 +72,7 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
   const renderSection = (sectionName) => {
     switch (sectionName) {
       case 'hero':
-        return <Hero key="hero" layout={effectiveLayout} narrow={isMobileView} onCollection={openCollection} onAll={() => openCollection('All')} onServices={() => setActiveTab('services')} />;
+        return <Hero key="hero" layout={effectiveLayout} narrow={isMobileView} onAll={() => openCollection('All')} onServices={() => setActiveTab('services')} />;
 
       case 'offers':
         return <Offers key="offers" onOpen={handleProductClick} />;
