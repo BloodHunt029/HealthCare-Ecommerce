@@ -12,6 +12,8 @@ import SEOManager from './components/Storefront/SEOManager';
 import HelpButton from './components/Storefront/HelpButton';
 import OrderTracking from './components/Storefront/OrderTracking';
 import LegalPage from './components/Storefront/LegalPage';
+import ComparePanel from './components/Storefront/ComparePanel';
+import { ProductGridLoading, ProductPageLoading } from './components/Storefront/ProductCard';
 import { parsePath, pathFor, findProductBySlug, findCategoryBySlug, LEGAL_PAGES } from './routing';
 
 // Admin pages load on demand, so shoppers never download them
@@ -215,6 +217,17 @@ function AppContent() {
     return () => window.removeEventListener('openLivePreviewModal', handleOpenPreview);
   }, []);
 
+  React.useEffect(() => {
+    const open = () => setIsCartOpen(true);
+    window.addEventListener('openCart', open);
+    return () => window.removeEventListener('openCart', open);
+  }, []);
+
+  // Larger text and buttons for shoppers (see index.css); the admin keeps its compact size
+  React.useEffect(() => {
+    document.documentElement.classList.toggle('storefront', viewMode === 'storefront');
+  }, [viewMode]);
+
   // Global listener for selectProduct custom event (dispatched from search dropdown or custom links)
   React.useEffect(() => {
     const handleSelectProduct = (e) => {
@@ -238,6 +251,7 @@ function AppContent() {
       {viewMode === 'storefront' ? (
         /* ================= STOREFRONT MODE ================= */
         <>
+          <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to main content</a>
           <SEOManager activeTab={activeTab} selectedProductId={selectedProductId} legalPage={legalPage} />
           <Navbar 
             activeTab={activeTab} 
@@ -254,7 +268,7 @@ function AppContent() {
             setSelectedProductId={setSelectedProductId}
           />
 
-          <main style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
+          <main id="main" tabIndex={-1} style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
             {activeTab === 'home' && (
               <Home 
                 setActiveTab={setActiveTab} 
@@ -264,7 +278,7 @@ function AppContent() {
             
             {activeTab === 'catalog' && (
               (pendingProductSlug || pendingCollectionSlug) && !selectedProductId ? (
-                <div style={{ padding: '4rem 1.5rem', textAlign: 'center', color: 'hsl(var(--text-muted))', flex: 1 }}>Loading…</div>
+                pendingProductSlug ? <ProductPageLoading /> : <div className="catalog-container"><ProductGridLoading /></div>
               ) : selectedProductId ? (
                 <PDP 
                   productId={selectedProductId} 
@@ -316,6 +330,10 @@ function AppContent() {
               </div>
             )}
           </main>
+
+          {(activeTab === 'home' || (activeTab === 'catalog' && !selectedProductId)) && (
+            <ComparePanel onOpen={(id) => { setSelectedProductId(id); setActiveTab('catalog'); }} />
+          )}
 
           <HelpButton product={activeTab === 'catalog' && selectedProductId ? products.find(p => p.id === selectedProductId) : null} />
 

@@ -2,7 +2,7 @@ import React, { useContext, useEffect, useState } from 'react';
 import { AppContext } from '../../context/AppContext';
 import { useShowPanel } from './useShowPanel';
 import { customerIndex } from '../../customers';
-import { mobileNumber } from '../../cart';
+import { findOption, hasOptions, mobileNumber } from '../../cart';
 import { callFunction } from '../../config/firebase';
 import { escapeHtml as esc, invoiceTax, productTax } from '../../tax';
 import OrderWhatsAppPanel from './OrderWhatsAppPanel';
@@ -13,6 +13,8 @@ const METHOD_NAMES = { razorpay: 'online', cod: 'cash', upi: 'UPI', bank: 'bank 
 const STATUS_NAMES = { pending: 'To send', shipped: 'Shipped', fulfilled: 'Delivered', delivered: 'Delivered', awaiting_payment: 'Awaiting payment', cancelled: 'Cancelled' };
 const PICKUP_NAMES = { pending: 'To prepare', shipped: 'Ready to collect', fulfilled: 'Collected', delivered: 'Collected' };
 const statusName = (o) => (isPickup(o) && PICKUP_NAMES[o.status]) || STATUS_NAMES[o.status] || o.status;
+
+const lineOf = (item) => item.line || item.id;
 
 export default function Orders({ startWith, onStarted }) {
   const { orders, products, customers, createOrder, updateOrderStatus, markOrderPaid, recordManualRefund, exportToCSV, showConfirm, showToast, storeSettings } = useContext(AppContext);
@@ -102,14 +104,16 @@ export default function Orders({ startWith, onStarted }) {
     setDraftItems(prev => {
       let updated = prev.map(i => ({ ...i })); // copies: changing the old ones would count twice
       productsToAdd.forEach(p => {
-        const existingIndex = updated.findIndex(i => i.id === p.id);
+        const option = hasOptions(p) ? p.options.find(o => !o.soldOut) || p.options[0] : null;
+        const existingIndex = option ? -1 : updated.findIndex(i => i.id === p.id); // each size is a line of its own
         if (existingIndex > -1) {
           updated[existingIndex].qty += 1;
         } else {
           updated.push({
             id: p.id,
+            ...(option ? { line: `${p.id}-${Date.now()}`, variant: option.name } : {}),
             title: p.title,
-            price: p.price,
+            price: option ? option.price : p.price,
             qty: 1,
             image: p.image,
             category: p.category,
@@ -148,7 +152,7 @@ export default function Orders({ startWith, onStarted }) {
   // Update Quantity of Item in Draft
   const handleUpdateDraftQty = (id, delta) => {
     setDraftItems(prev => prev.map(item => {
-      if (item.id === id) {
+      if (lineOf(item) === id) {
         const newQty = item.qty + delta;
         return newQty > 0 ? { ...item, qty: newQty } : item;
       }
@@ -158,7 +162,7 @@ export default function Orders({ startWith, onStarted }) {
 
   // Remove Item from Draft
   const handleRemoveDraftItem = (id) => {
-    setDraftItems(prev => prev.filter(item => item.id !== id));
+    setDraftItems(prev => prev.filter(item => lineOf(item) !== id));
   };
 
   // Fill the form from a known customer, with the address of their last order
@@ -211,7 +215,7 @@ export default function Orders({ startWith, onStarted }) {
       customerName: name,
       customerEmail: customerEmail.trim(),
       customerPhone: phone,
-      items: draftItems,
+      items: draftItems.map(({ line: _line, ...item }) => item),
       subtotal: draftSubtotal,
       depositTotal: 0,
       discountAmount: Number(discountAmount) || 0,
@@ -571,11 +575,20 @@ export default function Orders({ startWith, onStarted }) {
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                   {draftItems.map((item) => (
-                    <div key={item.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.85rem', border: '1px solid #e2e8f0', borderRadius: '8px', backgroundColor: '#ffffff' }}>
+                    <div key={lineOf(item)} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.85rem', border: '1px solid #e2e8f0', borderRadius: '8px', backgroundColor: '#ffffff' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
                         <img src={item.image || undefined} alt="" style={{ width: '48px', height: '48px', objectFit: 'cover', borderRadius: '6px', backgroundColor: '#f1f5f9' }} />
                         <div>
                           <div style={{ fontSize: '0.9rem', fontWeight: '700', color: '#1e293b' }}>{item.title}</div>
+                          {item.variant && (
+                            <select className="form-input" aria-label={`Option for ${item.title}`} value={item.variant} style={{ margin: '0.25rem 0', padding: '0.25rem 0.5rem', fontSize: '0.8rem' }}
+                              onChange={(e) => {
+                                const option = findOption(products.find(p => p.id === item.id), e.target.value);
+                                if (option) setDraftItems(prev => prev.map(i => (lineOf(i) === lineOf(item) ? { ...i, variant: option.name, price: option.price } : i)));
+                              }}>
+                              {(products.find(p => p.id === item.id)?.options || [{ name: item.variant, price: item.price }]).map(o => <option key={o.name} value={o.name}>{o.name} (₹{Number(o.price).toLocaleString('en-IN')}){o.soldOut ? ', sold out' : ''}</option>)}
+                            </select>
+                          )}
                           <div style={{ fontSize: '0.75rem', color: '#64748b' }}>₹{item.price.toLocaleString('en-IN')} each</div>
                         </div>
                       </div>
@@ -585,13 +598,13 @@ export default function Orders({ startWith, onStarted }) {
                         <div style={{ display: 'flex', alignItems: 'center', border: '1px solid #cbd5e1', borderRadius: '6px', overflow: 'hidden' }}>
                           <button 
                             type="button" 
-                            onClick={() => handleUpdateDraftQty(item.id, -1)}
+                            onClick={() => handleUpdateDraftQty(lineOf(item), -1)}
                             style={{ padding: '4px 10px', border: 'none', backgroundColor: '#f1f5f9', cursor: 'pointer', fontWeight: '700' }}
                           >-</button>
                           <span style={{ padding: '0 12px', fontSize: '0.85rem', fontWeight: '700' }}>{item.qty}</span>
                           <button 
                             type="button" 
-                            onClick={() => handleUpdateDraftQty(item.id, 1)}
+                            onClick={() => handleUpdateDraftQty(lineOf(item), 1)}
                             style={{ padding: '4px 10px', border: 'none', backgroundColor: '#f1f5f9', cursor: 'pointer', fontWeight: '700' }}
                           >+</button>
                         </div>
@@ -602,7 +615,7 @@ export default function Orders({ startWith, onStarted }) {
 
                         <button 
                           type="button" 
-                          onClick={() => handleRemoveDraftItem(item.id)}
+                          onClick={() => handleRemoveDraftItem(lineOf(item))}
                           style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#ef4444', padding: '4px' }}
                         >
                           <Trash2 size={16} />

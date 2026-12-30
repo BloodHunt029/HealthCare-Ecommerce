@@ -32,7 +32,8 @@ const COLUMNS = {
   category: ['product category', 'type', 'category'], tags: ['tags'], sku: ['variant sku', 'sku'], barcode: ['variant barcode', 'barcode'],
   stock: ['variant inventory qty', 'inventory qty', 'stock'], policy: ['variant inventory policy', 'inventory policy'],
   price: ['variant price', 'price'], mrp: ['variant compare at price', 'compare at price', 'mrp'],
-  image: ['image src', 'image', 'variant image'], position: ['image position'], costPrice: ['cost per item', 'cost'], status: ['status']
+  image: ['image src', 'image', 'variant image'], position: ['image position'], costPrice: ['cost per item', 'cost'], status: ['status'],
+  option1Name: ['option1 name'], option2Name: ['option2 name'], option3Name: ['option3 name'], option1: ['option1 value'], option2: ['option2 value'], option3: ['option3 value']
 };
 const STATUS = { active: 'Active', draft: 'Draft', archived: 'Archived' };
 const number = (v) => {
@@ -57,10 +58,15 @@ export function productsFromCsv(text) {
     if (!handle) continue;
     const photo = /^(https?:|data:image\/)/i.test(cell('image')) ? { src: cell('image'), position: number(cell('position')) ?? 999 } : null;
 
+    const optionLabel = ['option1', 'option2', 'option3'].map(cell).filter(v => v && v !== 'Default Title').join(' / ').slice(0, 80);
+    const option = optionLabel && number(cell('price')) > 0
+      ? { name: optionLabel, price: number(cell('price')), mrp: number(cell('mrp')) > number(cell('price')) ? number(cell('mrp')) : 0, soldOut: false } : null;
+
     // Shopify lists a product's other photos and sizes on rows below it, without a title
     let entry = byHandle.get(handle.toLowerCase());
     if (entry) {
       if (photo) entry.photos.push(photo);
+      if (option && !entry.options.some(o => o.name === option.name)) entry.options.push(option);
       continue;
     }
     if (!title) continue;
@@ -72,12 +78,14 @@ export function productsFromCsv(text) {
     if (number(cell('stock')) !== undefined) product.stock = Math.trunc(number(cell('stock')));
     if (cell('policy')) product.inventoryPolicy = cell('policy').toLowerCase() === 'continue' ? 'continue' : 'deny';
     if (STATUS[cell('status').toLowerCase()]) product.status = STATUS[cell('status').toLowerCase()];
-    entry = { product, photos: photo ? [photo] : [] };
+    entry = { product, photos: photo ? [photo] : [], options: option ? [option] : [], 
+      optionName: ['option1', 'option2', 'option3'].filter(o => cell(o)).map(o => cell(`${o}Name`)).filter(Boolean).join(' / ') };
     byHandle.set(handle.toLowerCase(), entry);
     products.push(entry);
   }
   return {
-    products: products.map(({ product, photos }) => {
+    products: products.map(({ product: basic, photos, options, optionName }) => {
+      const product = options.length > 1 ? { ...basic, options, optionName: optionName || 'Size' } : basic;
       const images = [...new Set(photos.sort((a, b) => a.position - b.position).map(p => p.src))];
       return images.length ? { ...product, images, image: images[0] } : product;
     }),

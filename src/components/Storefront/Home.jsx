@@ -6,6 +6,10 @@ import ProductCard, { ProductGridLoading } from './ProductCard';
 import { availableFirst, formatPrice, productsInCollection, imageUrl } from '../../catalog';
 import { DEPARTMENTS } from '../../departments';
 import { collectionPicture, storeCollections } from '../../collections';
+import { homeSections } from '../../homeSections';
+import { priceRange } from '../../cart';
+import { Brands, Hero, Offers, RecentlyViewed } from './HomeSections';
+import ProductPhoto from './ProductPhoto';
 
 export default function Home({ setActiveTab, setSelectedProductId, layoutOverride, isMobileViewport }) {
   const { layout: contextLayout, storeProducts: products, productsLoaded, storeSettings, blogs, faqs } = useContext(AppContext);
@@ -68,36 +72,19 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
   const renderSection = (sectionName) => {
     switch (sectionName) {
       case 'hero':
-        const heroStyles = getSectionStyles('hero', 64, 800);
-        return (
-          <section key="hero" className="animate-fade-in" style={{
-            background: 'linear-gradient(135deg, hsl(var(--primary) / 0.08) 0%, hsl(var(--secondary)) 100%)',
-            padding: heroStyles.padding,
-            minHeight: heroStyles.minHeight,
-            textAlign: 'center',
-            borderBottom: '1px solid hsl(var(--border))'
-          }}>
-            <div style={{ maxWidth: heroStyles.maxWidth, margin: '0 auto' }}>
-              <div className="badge badge-primary" style={{ marginBottom: '1.25rem', fontSize: '0.85rem', padding: '0.5rem 1rem' }}>
-                🩺 Trusted Home Patient Care & Medical Supply Partner
-              </div>
-              <h1 style={{ fontSize: isMobileView ? '2rem' : 'clamp(2rem, 5vw, 3rem)', fontWeight: '800', color: 'hsl(var(--text-main))', marginBottom: '1.5rem', lineHeight: '1.15' }}>
-                {effectiveLayout.heroTitle}
-              </h1>
-              <p style={{ fontSize: '1.125rem', color: 'hsl(var(--text-muted))', marginBottom: '1.75rem', lineHeight: '1.6' }}>
-                {effectiveLayout.heroSubtitle}
-              </p>
-              <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem', flexWrap: 'wrap' }}>
-                <button className="btn btn-primary btn-lg" onClick={() => setActiveTab('catalog')} style={{ padding: '0.8rem 2rem', fontSize: '1rem' }}>
-                  {effectiveLayout.heroCTA || 'Browse Catalog'} <ArrowRight size={18} />
-                </button>
-                <button className="btn btn-outline btn-lg" onClick={() => setActiveTab('services')} style={{ padding: '0.8rem 2rem', fontSize: '1rem', backgroundColor: 'hsl(var(--card))' }}>
-                  Request Home Setup
-                </button>
-              </div>
-            </div>
-          </section>
-        );
+        return <Hero key="hero" layout={effectiveLayout} narrow={isMobileView} onCollection={openCollection} onAll={() => openCollection('All')} onServices={() => setActiveTab('services')} />;
+
+      case 'offers':
+        return <Offers key="offers" onOpen={handleProductClick} />;
+
+      case 'recent':
+        return <RecentlyViewed key="recent" onOpen={handleProductClick} />;
+
+      case 'brands':
+        return <Brands key="brands" onBrand={(key) => {
+          openCollection('All');
+          setTimeout(() => window.dispatchEvent(new CustomEvent('filterBrand', { detail: key })), 50); // once the list is on the page
+        }} />;
 
       case 'trust':
         const trustStyles = getSectionStyles('trust', 32, 1280);
@@ -154,7 +141,7 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
           const items = availableFirst(productsInCollection(products, col.name, effectiveLayout));
           return { name: col.name, count: items.length, picture: collectionPicture(col, items) };
         }).filter(col => col.count > 0 || !productsLoaded);
-        const collectionsStyles = getSectionStyles('collections', 64, 1280);
+        const collectionsStyles = getSectionStyles('collections', 40, 1229);
 
         return (
           <section key="collections" style={{ padding: collectionsStyles.padding, minHeight: collectionsStyles.minHeight }}>
@@ -183,7 +170,7 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
                   }}
                 >
                   <span className="department-photo">
-                    {col.picture && <img src={imageUrl(col.picture, 300)} alt="" loading="lazy" decoding="async" width="150" height="150" />}
+                    <ProductPhoto src={col.picture} size={110} width={300} />
                   </span>
                   <span className="department-name">{col.name}</span>
                 </a>
@@ -255,10 +242,10 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
                   </p>
                   <button 
                     className="btn btn-accent" 
-                    onClick={() => setActiveTab('catalog')} 
+                    onClick={() => openCollection(effectiveLayout.bannerCollection || 'All')} 
                     style={{ padding: '0.75rem 1.5rem', fontWeight: '700' }}
                   >
-                    Shop Now
+                    {effectiveLayout.bannerButton || 'Shop now'}
                   </button>
                 </div>
 
@@ -266,9 +253,9 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
                   <div className="banner-products">
                     {bannerProducts.map(p => (
                       <button key={p.id} type="button" onClick={() => handleProductClick(p.id)}>
-                        <img src={imageUrl(p.image, 400)} alt="" loading="lazy" decoding="async" width="200" height="200" />
+                        <ProductPhoto src={p.image} size={200} />
                         <span>{p.title}</span>
-                        <strong>{formatPrice(p.price)}</strong>
+                        <strong>{priceRange(p).varies && 'From '}{formatPrice(priceRange(p).from)}</strong>
                       </button>
                     ))}
                   </div>
@@ -287,7 +274,7 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
           .filter(col => col.productsList.length === 4)
           .slice(0, 3);
         if (productsLoaded && featuredCollectionsData.length === 0) return null;
-        const featuredStyles = getSectionStyles('featured', 64, 1280);
+        const featuredStyles = getSectionStyles('featured', 40, 1229);
 
         return (
           <section key="featured" style={{ display: 'flex', flexDirection: 'column', gap: '3rem', padding: featuredStyles.padding, minHeight: featuredStyles.minHeight, backgroundColor: 'hsl(var(--text-muted-light) / 0.2)' }}>
@@ -520,7 +507,7 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
                   {effectiveLayout.colWithImageTitle || 'Specialized Rehabilitation Products'}
                 </h2>
                 <p style={{ color: 'hsl(var(--text-muted))', fontSize: '1rem', marginBottom: '2rem', lineHeight: '1.6' }}>
-                  View top rated equipment under <strong>{targetCategory}</strong> curated by our medical panel for patient care safety and high recovery compliance.
+                  A selection from <strong>{targetCategory}</strong>.
                 </p>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginBottom: '2rem' }}>
                   {filteredProds.map(p => (
@@ -532,7 +519,7 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
                       <img src={p.image || undefined} alt={p.title} style={{ width: '50px', height: '50px', objectFit: 'contain', borderRadius: '6px', backgroundColor: '#f8fafc', border: '1px solid hsl(var(--border))' }} />
                       <div style={{ flex: 1 }}>
                         <h4 style={{ fontSize: '0.9rem', fontWeight: '700' }}>{p.title}</h4>
-                        <span style={{ fontSize: '0.85rem', fontWeight: '700', color: 'hsl(var(--primary))' }}>₹{p.price.toLocaleString('en-IN')}</span>
+                        <span style={{ fontSize: '0.85rem', fontWeight: '700', color: 'hsl(var(--primary))' }}>{priceRange(p).varies && 'From '}{formatPrice(priceRange(p).from)}</span>
                       </div>
                     </div>
                   ))}
@@ -605,7 +592,7 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
     }
   };
 
-  const visibleSections = (effectiveLayout.sectionsOrder || []).filter(sec => !(effectiveLayout.hiddenSections || []).includes(sec));
+  const visibleSections = homeSections(effectiveLayout).filter(sec => !(effectiveLayout.hiddenSections || []).includes(sec));
 
   return (
     <div style={{ flex: 1 }}>

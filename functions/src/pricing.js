@@ -18,6 +18,13 @@ export const DEFAULT_PICKUP_ADDRESS = 'Maduravoyal, Chennai';
 export const pickupPlace = (settings) =>
   settings?.enablePickup === false ? '' : String(settings?.pickupAddress ?? DEFAULT_PICKUP_ADDRESS).trim().substring(0, 300);
 
+// Sizes, packs or colours: product.options = [{ name, price, mrp, soldOut }]. They share the product's stock.
+export const hasOptions = (product) => Array.isArray(product?.options) && product.options.length > 1;
+export const findOption = (product, name) => (hasOptions(product) && product.options.find(o => o.name === name)) || null;
+
+/** Hired out by phone or WhatsApp, never sold through the cart. */
+export const isRental = (product) => /\brent(al)?\b/i.test(product?.title || '');
+
 const toPaise = (rupees) => Math.round(Number(rupees) * 100);
 const toRupees = (paise) => Math.round(paise) / 100;
 
@@ -106,7 +113,11 @@ export function priceOrder({ items, products, discounts, settings, couponCode, p
   let subtotalPaise = 0;
   const pricedLines = lines.map(l => {
     const product = getProduct(l.id);
-    const pricePaise = toPaise(product.price);
+    if (isRental(product)) throw new PricingError('failed-precondition', `"${product.title}" is for rent. Please contact us to arrange it.`);
+    const option = findOption(product, l.variant);
+    if (hasOptions(product) && !option) throw new PricingError('failed-precondition', `Please choose a size or type for "${product.title}".`);
+    if (option?.soldOut) throw new PricingError('failed-precondition', `"${product.title}" (${option.name}) is out of stock.`);
+    const pricePaise = toPaise(option ? option.price : product.price);
     if (!Number.isFinite(pricePaise) || pricePaise <= 0) {
       throw new PricingError('failed-precondition', `"${product.title}" has no valid price.`);
     }

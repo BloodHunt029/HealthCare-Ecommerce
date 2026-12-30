@@ -10,6 +10,19 @@ export const DEFAULT_PICKUP_ADDRESS = 'Maduravoyal, Chennai';
 export const pickupPlace = (settings) =>
   settings?.enablePickup === false ? '' : String(settings?.pickupAddress ?? DEFAULT_PICKUP_ADDRESS).trim();
 
+// Sizes, packs or colours: product.options = [{ name, price, mrp, soldOut }]. They share the product's stock.
+export const hasOptions = (product) => Array.isArray(product?.options) && product.options.length > 1;
+export const findOption = (product, name) => (hasOptions(product) && product.options.find(o => o.name === name)) || null;
+
+/** Hired out by phone or WhatsApp, never sold through the cart. */
+export const isRental = (product) => /\brent(al)?\b/i.test(product?.title || '');
+
+/** { from, varies }: the lowest price, and whether other options cost more. */
+export const priceRange = (product) => {
+  const prices = hasOptions(product) ? product.options.map(o => Number(o.price)) : [Number(product?.price) || 0];
+  return { from: Math.min(...prices), varies: Math.max(...prices) > Math.min(...prices) };
+};
+
 /**
  * Keep selling when stock runs out? The older allowBackorder field is ignored on purpose: the first
  * CSV import set it on every product, including those that must not be oversold.
@@ -37,16 +50,20 @@ export function cartLines(cart, products, catalogReady) {
     // Sizes of one product share its stock
     const others = inCart.get(String(item.id)) - item.qty;
     const max = product ? Math.max(0, maxQuantity(product) - others) : item.qty;
+    const option = findOption(product, item.variant);
     let problem = null;
     if (!product && catalogReady) problem = 'No longer available. Please remove it.';
+    else if (isRental(product)) problem = 'This is for rent, not for sale. Please remove it and contact us to rent it.';
     else if (product && maxQuantity(product) === 0) problem = 'Out of stock. Please remove it.';
+    else if (hasOptions(product) && !option) problem = 'Please remove this and choose the size or type again on its page.';
+    else if (option?.soldOut) problem = `${option.name} is out of stock. Please remove it.`;
     else if (product && item.qty > max) problem = canBackorder(product)
       ? `At most ${MAX_QTY} per order. Please reduce the quantity.`
       : `Only ${maxQuantity(product)} in stock. Please reduce the quantity.`;
     const backorder = !problem && canBackorder(product) && typeof product.stock === 'number' && inCart.get(String(item.id)) > product.stock;
-    const price = Number(product?.price ?? item.price) || 0;
+    const price = Number((option || product)?.price ?? item.price) || 0;
     return {
-      key: cartItemKey(item), id: item.id, qty: item.qty, variant: item.variant || null, type: item.type || 'buy',
+      key: cartItemKey(item), id: item.id, qty: item.qty, variant: item.variant || null, optionName: product?.optionName || 'Size', type: item.type || 'buy',
       title: product?.title || item.title, image: product?.image || item.image,
       price, lineTotal: price * item.qty, max, problem, backorder
     };

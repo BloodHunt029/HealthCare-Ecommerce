@@ -1,15 +1,25 @@
 import React, { useContext, useState, useEffect } from 'react';
 import { AppContext } from '../../context/AppContext';
-import { Truck, HelpCircle, Phone, ArrowLeft, ShoppingBag, Zap, Heart, Share2, Copy, Check, MapPin, MessageSquare, Store } from 'lucide-react';
-import ProductCard from './ProductCard';
+import { HelpCircle, Phone, ArrowLeft, ShoppingBag, Zap, Heart, Copy, Check, MapPin, MessageSquare, Store, Truck } from 'lucide-react';
+import ProductCard, { ProductMiniList, ProductPageLoading } from './ProductCard';
 import ProductGallery from './ProductGallery';
+import ProductPhoto from './ProductPhoto';
+import OptionPicker from './OptionPicker';
 import RichText from './RichText';
-import { availableFirst, categoryLabel, discountPercent, imageUrl } from '../../catalog';
+import { RecentlyViewed } from './HomeSections';
+import { availableFirst, categoryLabel, discountPercent, formatPrice } from '../../catalog';
 import { departmentsOf } from '../../departments';
 import { findCollection } from '../../collections';
 import { productHighlights } from '../../highlights';
-import { productQuestion, whatsappHref } from '../../contact';
-import { canBackorder, cartItemKey, maxQuantity, pickupPlace } from '../../cart';
+import { backInStockRequest, phoneHref, productQuestion, rentQuestion, whatsappHref } from '../../contact';
+import { canBackorder, cartItemKey, findOption, hasOptions, isRental, maxQuantity, pickupPlace, priceRange } from '../../cart';
+import { deliveryEstimate } from '../../delivery';
+import { goesWith } from '../../goesWith';
+import { openCart, rememberSeen } from '../../deviceLists';
+
+const PINCODE_KEY = 'ayu_pincode';
+const savedPincode = () => { try { return window.localStorage.getItem(PINCODE_KEY) || ''; } catch { return ''; } };
+const keepPincode = (value) => { try { window.localStorage.setItem(PINCODE_KEY, value); } catch { /* private window */ } };
 
 // Filler the CSV importer used to add to every product; says nothing about the item
 const FILLER_SPECS = ['high clinical grade durability', 'certified patient safety'];
@@ -25,19 +35,18 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
   const [copiedLink, setCopiedLink] = useState(false);
 
   // Pincode Estimator State
-  const [checkPincode, setCheckPincode] = useState('');
-  const [pincodeResult, setPincodeResult] = useState({ checked: false });
+  const [checkPincode, setCheckPincode] = useState(savedPincode);
+  const [pincodeProblem, setPincodeProblem] = useState('');
+  const [checkedPincode, setCheckedPincode] = useState(savedPincode);
+  const [optionProblem, setOptionProblem] = useState('');
 
   // Sticky bar state
-  const [showStickyBar, setShowStickyBar] = useState(false);
+  const [showStickyBar, setShowStickyBar] = useState(() => window.innerWidth <= 768);
 
   useEffect(() => {
     const handleScroll = () => {
-      if (window.scrollY > 350) {
-        setShowStickyBar(true);
-      } else {
-        setShowStickyBar(false);
-      }
+      // On a phone the photo fills the first screen, so the buy buttons are always at hand
+      setShowStickyBar(window.innerWidth <= 768 || window.scrollY > 350);
     };
     window.addEventListener('scroll', handleScroll);
     return () => window.removeEventListener('scroll', handleScroll);
@@ -53,11 +62,9 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
   useEffect(() => {
     const found = products.find(p => p.id === productId);
     if (found) {
-      if (found.category === 'Home Care' && found.title.includes('Diapers')) {
-        setSelectedVariant('Large (L)');
-      } else {
-        setSelectedVariant('');
-      }
+      setSelectedVariant('');
+      setOptionProblem('');
+      rememberSeen(found.id);
       setQuantity(1);
       setActiveTabTab('description');
     }
@@ -77,17 +84,21 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
     return () => window.removeEventListener('selectProduct', handleSelect);
   }, [products, setSelectedProductId]);
 
+  if (!product && !catalogSettled) return <ProductPageLoading />;
   if (!product) {
     return (
       <div className="cart-empty" role="status">
-        <p>{catalogSettled ? 'This product is no longer available.' : 'Loading…'}</p>
+        <p>This product is no longer available.</p>
         <button type="button" className="btn btn-primary" onClick={() => setSelectedProductId(null)}>Browse products</button>
       </div>
     );
   }
 
-  // Calculate pricing based on options
-  const activePrice = product.price;
+  const option = findOption(product, selectedVariant);
+  const range = priceRange(product);
+  const price = option ? Number(option.price) : range.from;
+  const mrp = option ? Number(option.mrp) || 0 : range.varies ? 0 : Number(product.mrp) || 0;
+  const rental = isRental(product);
 
   const inCart = cart.filter(i => i.id === product.id).reduce((n, i) => n + i.qty, 0);
   const canAdd = Math.max(0, maxQuantity(product) - inCart);
@@ -95,17 +106,28 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
   const cartItem = {
     id: product.id,
     title: product.title,
-    price: activePrice,
+    price,
     type: 'buy',
     qty: quantity,
     image: product.image,
-    variant: selectedVariant || null,
+    variant: option?.name || null,
     rentDuration: null,
     securityDeposit: 0
   };
 
+  // A wrong size means a return, so nothing is chosen for the shopper
+  const optionMissing = () => {
+    if (!hasOptions(product) || option) return false;
+    setOptionProblem(`Please choose: ${String(product.optionName || 'Size').toLowerCase().replaceAll(' / ', ' and ')}.`);
+    const picker = document.getElementById('product-options');
+    picker?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    picker?.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
+    return true;
+  };
+
   // Straight to checkout with the chosen quantity. Pressing it again after going back must not add more.
   const handleBuyNow = () => {
+    if (optionMissing()) return;
     const key = cartItemKey(cartItem);
     const same = cart.find(i => cartItemKey(i) === key);
     const most = maxQuantity(product) - inCart + (same?.qty || 0); // other sizes share the stock
@@ -120,23 +142,25 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
   };
 
   const handleAddToCart = () => {
+    if (optionMissing()) return;
     if (quantity > canAdd) {
       showToast(canBackorder(product) ? `At most ${maxQuantity(product)} per order` : canAdd === 0 ? `All ${maxQuantity(product)} in stock are already in your cart` : `Only ${canAdd} more in stock`, 'info');
       setQuantity(Math.max(1, canAdd));
       return;
     }
     addToCart(cartItem);
-    showToast(`Added ${quantity} to cart`, 'success');
+    openCart();
   };
 
-  const discountPct = discountPercent(product);
+  const discountPct = discountPercent({ price, mrp });
   const department = departmentsOf(product).find(d => findCollection(d, layout));
   const category = department ? findCollection(department, layout).name : categoryLabel(product.category);
-  const phoneHref = `tel:${(storeSettings?.storePhone || '+919342563200').replace(/[^\d+]/g, '')}`;
-  const canBuy = maxQuantity(product) > 0;
+  const canBuy = maxQuantity(product) > 0 && !rental && !(hasOptions(product) && product.options.every(o => o.soldOut));
   const onBackorder = canBackorder(product) && product.stock <= 0;
 
   const highlights = productHighlights(product);
+  const estimate = deliveryEstimate(checkedPincode || '600001', storeSettings);
+  const together = canBuy ? goesWith(product, products) : [];
 
   const specLines = String(product.specificationsText || '').split('\n')
     .map(l => l.replace(/^[•\-*\s]+/, '').trim())
@@ -154,11 +178,13 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
   const titleWords = (p) => new Set(p.title.toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 3));
   const words = titleWords(product);
   const inCommon = (p) => [...titleWords(p)].filter(w => words.has(w)).length;
-  const related = availableFirst(products
-    .filter(p => p.id !== product.id && department && departmentsOf(p).includes(department))
+  const similar = availableFirst(products
+    .filter(p => p.id !== product.id && !isRental(p) && department && departmentsOf(p).includes(department))
     .map(p => [p, inCommon(p)])
     .sort((a, b) => b[1] - a[1])
-    .map(([p]) => p)).slice(0, 4);
+    .map(([p]) => p));
+  const related = similar.slice(0, 4);
+  const inStockInstead = canBuy || rental ? [] : similar.filter(p => maxQuantity(p) > 0).slice(0, 3);
 
   // Product Gallery Thumbnails
   const galleryImages = Array.isArray(product.images) && product.images.length > 0
@@ -171,37 +197,27 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
       {/* Back to catalog breadcrumb */}
       <button 
         onClick={() => setSelectedProductId(null)} 
-        style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: '600', color: 'hsl(var(--primary))', marginBottom: '1.5rem', fontSize: '0.875rem' }}
+        style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: '600', color: 'hsl(var(--primary))', marginBottom: '0.5rem', fontSize: '0.875rem' }}
         className="btn btn-ghost"
       >
-        <ArrowLeft size={16} /> Back to Catalog
+        <ArrowLeft size={16} /> Back to products
       </button>
 
       {/* Main product box */}
-      <div className="pdp-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '3rem', marginBottom: '3rem' }}>
+      <div className="pdp-grid">
         
         <ProductGallery key={product.id} images={galleryImages} title={product.title} />
 
         {/* Right Column: Purchasing details */}
         <div>
-          <div style={{ fontSize: '0.85rem', color: 'hsl(var(--text-muted))', fontWeight: '600', textTransform: 'uppercase', marginBottom: '0.5rem' }}>
-            {[product.brand, category].filter(Boolean).join(' • ')}
-          </div>
-          <h1 className="pdp-title" style={{ fontSize: '2rem', fontWeight: '800', marginBottom: '1.25rem' }}>{product.title}</h1>
+          <div className="pdp-kicker">{[product.brand, category].filter(Boolean).join(' • ')}</div>
+          <h1 className="pdp-title">{product.title}</h1>
 
-          {/* Pricing Box */}
-          <div className="card" style={{ padding: '1.25rem', borderLeft: '4px solid hsl(var(--primary))', marginBottom: '1.5rem' }}>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.75rem' }}>
-                <span style={{ fontSize: '2rem', fontWeight: '800', color: 'hsl(var(--text-main))' }}>₹{product.price.toLocaleString('en-IN')}</span>
-                {product.mrp > product.price && (
-                  <span style={{ color: 'hsl(var(--text-muted))', textDecoration: 'line-through' }}>MRP ₹{product.mrp.toLocaleString('en-IN')}</span>
-                )}
-              </div>
-              <div style={{ fontSize: '0.85rem', color: 'hsl(var(--success))', fontWeight: '600', marginTop: '0.25rem' }}>
-                {discountPct > 0 && `You save ₹${(product.mrp - product.price).toLocaleString('en-IN')} (${discountPct}% off)`}
-              </div>
-            </div>
+          <div className="pdp-price" aria-live="polite">
+            <strong>{range.varies && !option && <small>From </small>}{formatPrice(price)}</strong>
+            {mrp > price && !rental && <s>MRP {formatPrice(mrp)}</s>}
+            {discountPct > 0 && !rental && <span className="pdp-saving">Save {formatPrice(mrp - price)} ({discountPct}%)</span>}
+            {!rental && <span className="pdp-gst">GST included</span>}
           </div>
 
           {highlights.length > 0 && (
@@ -210,188 +226,113 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
             </dl>
           )}
 
-          {/* Variants Selector */}
-          {product.category === 'Home Care' && product.title.includes('Diapers') && (
-            <div className="form-group">
-              <span className="form-label">Select Diaper Size:</span>
-              <div style={{ display: 'flex', gap: '0.5rem' }}>
-                {['Medium (M) - 30-45"', 'Large (L) - 40-55"', 'Extra Large (XL)'].map(sz => (
-                  <button 
-                    key={sz} 
-                    className={`btn ${selectedVariant.includes(sz.substring(0,6)) ? 'btn-primary' : 'btn-outline'}`}
-                    style={{ padding: '0.5rem 1rem', fontSize: '0.8rem' }}
-                    onClick={() => setSelectedVariant(sz)}
-                  >
-                    {sz.split(' - ')[0]}
-                  </button>
-                ))}
+          {hasOptions(product) && !rental && (
+            <OptionPicker key={product.id} product={product} value={selectedVariant} error={optionProblem}
+              onChange={(name) => { setSelectedVariant(name); if (name) setOptionProblem(''); }} />
+          )}
+
+          <ul className="pdp-status">
+            {rental ? (
+              <li>For rent only. Message or call us for dates, deposit and availability.</li>
+            ) : onBackorder ? (
+              <li className="good"><Check size={18} aria-hidden="true" /> Available on backorder. We will confirm the delivery date.</li>
+            ) : canBuy ? (
+              <>
+                <li className="good"><Check size={18} aria-hidden="true" /> In stock{product.stock <= 5 ? ` (only ${product.stock} left)` : ''}</li>
+                <li><Truck size={18} aria-hidden="true" /> <span>{estimate.text}{checkedPincode ? ` at ${checkedPincode}` : ' in Chennai'}</span></li>
+              </>
+            ) : (
+              <li className="bad">Out of stock</li>
+            )}
+          </ul>
+
+          {canBuy && (
+            <div className="pdp-buy">
+              <div className="qty-stepper">
+                <button type="button" aria-label="Decrease quantity" disabled={quantity <= 1} onClick={() => setQuantity(q => Math.max(1, q - 1))}><span aria-hidden="true">−</span></button>
+                <span aria-label="Quantity">{quantity}</span>
+                <button type="button" aria-label="Increase quantity" disabled={quantity >= maxQuantity(product)} onClick={() => setQuantity(q => q + 1)}><span aria-hidden="true">+</span></button>
               </div>
+              <button type="button" className="btn btn-outline pdp-add" onClick={handleAddToCart}><ShoppingBag size={18} aria-hidden="true" /> Add to Cart</button>
+              <button type="button" className={`btn btn-outline pdp-heart${wishlist.includes(product.id) ? ' on' : ''}`} onClick={() => toggleWishlist(product.id)}
+                aria-label={wishlist.includes(product.id) ? 'Remove from wishlist' : 'Add to wishlist'}>
+                <Heart size={20} fill={wishlist.includes(product.id) ? 'currentColor' : 'none'} aria-hidden="true" />
+              </button>
+              <button type="button" className="btn btn-primary btn-wide" onClick={handleBuyNow}><Zap size={18} aria-hidden="true" /> Buy Now</button>
             </div>
           )}
 
-          {/* Pincode Serviceability Estimator */}
-          <div className="card" style={{ padding: '1rem', marginBottom: '1.5rem', backgroundColor: '#f8fafc', border: '1px dashed #cbd5e1' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-              <span style={{ fontSize: '0.85rem', fontWeight: '700', color: '#1e293b', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                <MapPin size={16} style={{ color: 'hsl(var(--primary))' }} /> Check delivery to your pincode
-              </span>
+          {rental && (
+            <div className="pdp-actions">
+              <a className="btn btn-primary btn-wide" target="_blank" rel="noopener noreferrer" href={whatsappHref(storeSettings, rentQuestion(product))}><MessageSquare size={18} aria-hidden="true" /> Ask about renting on WhatsApp</a>
+              <a className="btn btn-outline btn-wide" href={phoneHref(storeSettings)}><Phone size={18} aria-hidden="true" /> Call us</a>
             </div>
-            <div style={{ display: 'flex', gap: '0.5rem' }}>
-              <input 
-                type="text"
-                inputMode="numeric"
-                maxLength={6}
-                aria-label="Delivery pincode"
-                value={checkPincode}
-                onChange={(e) => { setCheckPincode(e.target.value.replace(/\D/g, '')); setPincodeResult({ checked: false }); }}
-                placeholder="e.g. 600089"
-                style={{ padding: '0.4rem 0.75rem', borderRadius: '6px', border: '1px solid hsl(var(--border))', fontSize: '0.85rem', width: '160px' }}
-              />
-              <button 
-                className="btn btn-secondary" 
-                style={{ padding: '0.4rem 0.85rem', fontSize: '0.8rem' }}
-                onClick={() => {
-                  const p = checkPincode.trim();
-                  if (!/^[1-9]\d{5}$/.test(p)) {
-                    setPincodeResult({ checked: true, isChennai: false, text: 'Enter a 6-digit pincode.' });
-                    return;
-                  }
-                  if (p.startsWith('600') || p.startsWith('601')) {
-                    setPincodeResult({ checked: true, isChennai: true, text: '⚡ Express Same-Day / 24-hr Setup Available in Chennai Hub!' });
-                  } else {
-                    setPincodeResult({ checked: true, isChennai: false, text: '🚚 Standard Insured Pan-India Shipping (3-5 Business Days)' });
-                  }
-                }}
-              >
-                Check
-              </button>
-            </div>
-            {pincodeResult.checked && (
-              <div role="status" style={{ marginTop: '0.6rem', fontSize: '0.85rem', color: pincodeResult.isChennai ? 'hsl(var(--primary))' : '#475569', fontWeight: '600' }}>
-                {pincodeResult.text}
-              </div>
-            )}
-            {pickupPlace(storeSettings) && (
-              <div className="pdp-pickup"><Store size={16} aria-hidden="true" /> Or collect it free from {pickupPlace(storeSettings)}</div>
-            )}
-          </div>
+          )}
 
-          {/* Delivery & Stock availability info */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', fontSize: '0.85rem' }}>
-            <div>
-              Status: {onBackorder ? (
-                <span style={{ color: 'hsl(var(--primary))', fontWeight: '700' }}>Available on backorder. We will confirm the delivery date.</span>
-              ) : canBuy ? (
-                <span style={{ color: 'hsl(var(--success))', fontWeight: '700' }}>In stock{product.stock <= 5 ? ` (only ${product.stock} left)` : ''}</span>
-              ) : (
-                <span style={{ color: 'hsl(var(--destructive))', fontWeight: '700' }}>Out of Stock</span>
+          {!canBuy && !rental && (
+            <div className="pdp-actions">
+              <a className="btn btn-primary btn-wide" target="_blank" rel="noopener noreferrer" href={whatsappHref(storeSettings, backInStockRequest(product))}><MessageSquare size={18} aria-hidden="true" /> Tell me on WhatsApp when it is back</a>
+              {inStockInstead.length > 0 && (
+                <section aria-label="Similar products in stock">
+                  <h2>Similar and in stock now</h2>
+                  <ProductMiniList products={inStockInstead} onOpen={setSelectedProductId} />
+                </section>
               )}
             </div>
-            <div style={{ color: 'hsl(var(--text-muted))', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-              <Truck size={14} /> GST Included
-            </div>
-          </div>
+          )}
 
-          {/* CTA Row */}
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1.5rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', border: '1px solid hsl(var(--border))', borderRadius: '8px', overflow: 'hidden' }}>
-              <button 
-                aria-label="Decrease quantity"
-                onClick={() => setQuantity(q => Math.max(1, q - 1))}
-                style={{ padding: '0.5rem 1rem', borderRight: '1px solid hsl(var(--border))', fontWeight: '700' }}
-                className="btn-ghost"
-              >
-                <span aria-hidden="true">−</span>
-              </button>
-              <span style={{ padding: '0.5rem 1rem', minWidth: '40px', textAlign: 'center', fontWeight: '700' }}>{quantity}</span>
-              <button 
-                aria-label="Increase quantity"
-                disabled={quantity >= maxQuantity(product)}
-                onClick={() => setQuantity(q => q + 1)}
-                style={{ padding: '0.5rem 1rem', borderLeft: '1px solid hsl(var(--border))', fontWeight: '700' }}
-                className="btn-ghost"
-              >
-                +
-              </button>
-            </div>
-
-            <button 
-              className={`btn ${canBuy ? 'btn-outline' : 'btn-primary'}`}
-              style={{ flex: 1, padding: '0.75rem 1rem', whiteSpace: 'nowrap' }}
-              disabled={!canBuy}
-              onClick={handleAddToCart}
-            >
-              <ShoppingBag size={18} /> {canBuy ? 'Add to Cart' : 'Out of Stock'}
-            </button>
-
-            {/* Wishlist Button */}
-            <button
-              onClick={() => toggleWishlist(product.id)}
-              className="btn btn-outline"
-              style={{ padding: '0.75rem', borderColor: wishlist.includes(product.id) ? '#ef4444' : 'hsl(var(--border))', color: wishlist.includes(product.id) ? '#ef4444' : 'inherit' }}
-              title={wishlist.includes(product.id) ? 'Remove from Wishlist' : 'Add to Wishlist'}
-              aria-label={wishlist.includes(product.id) ? 'Remove from wishlist' : 'Add to wishlist'}
-            >
-              <Heart size={20} fill={wishlist.includes(product.id) ? '#ef4444' : 'none'} />
-            </button>
-
-            {canBuy && (
-              <button type="button" className="btn btn-primary btn-wide" onClick={handleBuyNow}>
-                <Zap size={18} aria-hidden="true" /> Buy Now
-              </button>
-            )}
-          </div>
-
-          <a className="btn pdp-whatsapp" target="_blank" rel="noopener noreferrer" href={whatsappHref(storeSettings, productQuestion(product))}>
-            <MessageSquare size={18} aria-hidden="true" /> Ask about this product on WhatsApp
-          </a>
-
-          {/* Social Share Bar */}
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.75rem', marginBottom: '1.5rem', borderTop: '1px solid hsl(var(--border))', paddingTop: '1rem' }}>
-            <span style={{ fontSize: '0.8rem', fontWeight: '700', color: 'hsl(var(--text-muted))', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
-              <Share2 size={14} /> Share Product:
-            </span>
-            <button 
-              className="btn btn-ghost" 
-              style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem', color: '#25D366' }}
-              onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(`Check out ${product.title} on ${storeSettings?.storeName || 'our store'}: ${window.location.href}`)}`, '_blank')}
-            >
-              WhatsApp
-            </button>
-            <button 
-              className="btn btn-ghost" 
-              style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem', color: '#1877F2' }}
-              onClick={() => window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(window.location.href)}`, '_blank')}
-            >
-              Facebook
-            </button>
-            <button 
-              className="btn btn-ghost" 
-              style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem' }}
-              onClick={() => {
-                navigator.clipboard.writeText(window.location.href);
-                setCopiedLink(true);
-                setTimeout(() => setCopiedLink(false), 3000);
-              }}
-            >
-              {copiedLink ? <Check size={14} style={{ color: 'hsl(var(--success))' }} /> : <Copy size={14} />} {copiedLink ? 'Copied!' : 'Copy Link'}
-            </button>
-          </div>
-
-          {/* Help Block */}
-          <div className="card" style={{ padding: '1rem', backgroundColor: 'hsl(var(--secondary) / 0.3)', border: 'none', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <Phone size={18} style={{ color: 'hsl(var(--primary))' }} />
+          {!rental && canBuy && (
+            <form className="pdp-pincode" onSubmit={(e) => {
+              e.preventDefault();
+              const { problem } = deliveryEstimate(checkPincode, storeSettings);
+              setPincodeProblem(problem || '');
+              setCheckedPincode(problem ? '' : checkPincode);
+              if (!problem) keepPincode(checkPincode);
+            }}>
+              <label htmlFor="delivery-pincode"><MapPin size={16} aria-hidden="true" /> Delivery to your pincode</label>
               <div>
-                <div style={{ fontWeight: '600', fontSize: '0.85rem' }}>Need consultation or order via phone?</div>
-                <div style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))' }}>Speak to local customer assistant in Chennai.</div>
+                <input id="delivery-pincode" className="form-input" type="text" inputMode="numeric" autoComplete="postal-code" maxLength={6} value={checkPincode} placeholder="e.g. 600095"
+                  aria-invalid={pincodeProblem ? true : undefined} onChange={(e) => { setCheckPincode(e.target.value.replace(/\D/g, '')); setPincodeProblem(''); }} />
+                <button type="submit" className="btn btn-outline">Check</button>
               </div>
-            </div>
-            <a href={phoneHref} className="btn btn-primary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.75rem' }}>Call Advisor</a>
-          </div>
+              <div role="status">
+                {pincodeProblem ? <span className="field-error">{pincodeProblem}</span>
+                  : checkedPincode && checkedPincode === checkPincode && <span>{onBackorder ? 'We will confirm the delivery date when you order.' : `${estimate.text} (${estimate.note}).`}</span>}
+              </div>
+              {pickupPlace(storeSettings) && (
+                <div className="pdp-pickup"><Store size={16} aria-hidden="true" /> Or collect it free from {pickupPlace(storeSettings)}</div>
+              )}
+            </form>
+          )}
 
+          {!rental && (
+            <a className="btn pdp-whatsapp" target="_blank" rel="noopener noreferrer" href={whatsappHref(storeSettings, productQuestion(product, option))}>
+              <MessageSquare size={18} aria-hidden="true" /> Ask about this product on WhatsApp
+            </a>
+          )}
+
+          <div className="pdp-share">
+            <span>Share:</span>
+            <a className="link-button" target="_blank" rel="noopener noreferrer" href={`https://wa.me/?text=${encodeURIComponent(`Check out ${product.title} on ${storeSettings?.storeName || 'our store'}: ${window.location.href}`)}`}>WhatsApp</a>
+            <a className="link-button" target="_blank" rel="noopener noreferrer" href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(window.location.href)}`}>Facebook</a>
+            <button type="button" className="link-button" onClick={() => {
+              navigator.clipboard.writeText(window.location.href);
+              setCopiedLink(true);
+              setTimeout(() => setCopiedLink(false), 3000);
+            }}>
+              {copiedLink ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />} {copiedLink ? 'Copied' : 'Copy link'}
+            </button>
+            <a className="link-button" href={phoneHref(storeSettings)}><Phone size={14} aria-hidden="true" /> Call us</a>
+          </div>
         </div>
       </div>
+
+      {together.length > 0 && (
+        <section className="pdp-together">
+          <h2>Goes well with this</h2>
+          <ProductMiniList products={together} onOpen={setSelectedProductId} />
+        </section>
+      )}
 
       {/* Only tabs with real content are shown */}
       {tabs.length > 0 && (
@@ -481,18 +422,20 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
         </section>
       )}
 
+      <RecentlyViewed onOpen={setSelectedProductId} except={product.id} />
+
       {/* Sticky Bottom Add-to-Cart Bar on Scroll */}
-      {showStickyBar && (
+      {showStickyBar && canBuy && (
         <div className="pdp-sticky-bar">
-          <img src={imageUrl(product.image, 100)} alt="" width="40" height="40" />
+          <ProductPhoto src={product.image} size={40} />
           <div className="pdp-sticky-text">
             <div className="pdp-sticky-title">{product.title}</div>
-            <strong>₹{product.price.toLocaleString('en-IN')}</strong>
+            <strong>{range.varies && !option && 'From '}{formatPrice(price)}</strong>
           </div>
-          <button className={`btn ${canBuy ? 'btn-outline' : 'btn-primary'}`} disabled={!canBuy} aria-label={canBuy ? 'Add to Cart' : undefined} onClick={handleAddToCart}>
-            <ShoppingBag size={18} aria-hidden="true" /> <span className={canBuy ? 'pdp-sticky-add' : undefined}>{canBuy ? 'Add to Cart' : 'Out of Stock'}</span>
+          <button type="button" className="btn btn-outline" aria-label="Add to Cart" onClick={handleAddToCart}>
+            <ShoppingBag size={18} aria-hidden="true" /> <span className="pdp-sticky-add">Add to Cart</span>
           </button>
-          {canBuy && <button type="button" className="btn btn-primary" onClick={handleBuyNow}>Buy Now</button>}
+          <button type="button" className="btn btn-primary" onClick={handleBuyNow}>Buy Now</button>
         </div>
       )}
 

@@ -2,7 +2,7 @@ import React, { useContext, useEffect, useState } from 'react';
 import { Heart, LogOut, MapPin, Package, Plus, UserCircle } from 'lucide-react';
 import { AppContext } from '../../context/AppContext';
 import { formatPrice, imageUrl } from '../../catalog';
-import { checkoutErrors, maxQuantity, mobileNumber } from '../../cart';
+import { checkoutErrors, maxQuantity, mobileNumber, findOption, hasOptions, isRental } from '../../cart';
 import { orderDate, orderStage, paymentLabel, stageLabel } from '../../orders';
 import CustomerAuth from './CustomerAuth';
 import Field from './Field';
@@ -27,11 +27,13 @@ function Orders({ onNavigate, onBrowse, toggleCartOpen }) {
     (order.items || []).forEach(item => {
       const product = storeProducts.find(p => String(p.id) === String(item.id));
       const already = product ? cart.filter(i => i.id === product.id).reduce((n, i) => n + i.qty, 0) + (adding[product.id] || 0) : 0;
-      const qty = product ? Math.min(Number(item.qty) || 1, maxQuantity(product) - already) : 0;
+      const option = findOption(product, item.variant);
+      const sellable = product && !isRental(product) && !option?.soldOut && (option || !hasOptions(product));
+      const qty = sellable ? Math.min(Number(item.qty) || 1, maxQuantity(product) - already) : 0;
       if (qty <= 0) return missed.push(item.title);
       if (qty < item.qty) missed.push(item.title);
       adding[product.id] = (adding[product.id] || 0) + qty;
-      addToCart({ id: product.id, title: product.title, price: product.price, image: product.image, type: 'buy', variant: item.variant || null }, qty);
+      addToCart({ id: product.id, title: product.title, price: (option || product).price, image: product.image, type: 'buy', variant: item.variant || null }, qty);
       added += qty;
     });
     if (missed.length) showToast(`${added ? 'Some items are' : 'Nothing was added. These are'} not available in that quantity: ${missed.join(', ')}`, 'info', 6000);

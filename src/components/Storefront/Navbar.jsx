@@ -1,16 +1,14 @@
-import React, { useState, useContext, useRef, useEffect } from 'react';
+import React, { useState, useContext, useEffect } from 'react';
 import { AppContext } from '../../context/AppContext';
-import { availableFirst, imageUrl, searchProducts } from '../../catalog';
 import { collectionLabel } from '../../collections';
-import { Search, ShoppingCart, User, Phone, MessageSquare, ShieldCheck, Heart, LogOut } from 'lucide-react';
+import { ChevronDown, Home as HomeIcon, LayoutGrid, ShoppingCart, User, Phone, ShieldCheck } from 'lucide-react';
+import SearchBox from './SearchBox';
+import ShopMenu from './ShopMenu';
 
 export default function Navbar({ activeTab, setActiveTab, setSelectedProductId, setViewMode, toggleCartOpen, layoutOverride }) {
-  const { layout: contextLayout, storeProducts: products, cart, userRole, storeSettings } = useContext(AppContext);
+  const { layout: contextLayout, cart, storeSettings } = useContext(AppContext);
   const layout = layoutOverride || contextLayout;
-  const [searchQuery, setSearchQuery] = useState('');
-  const [showSuggestions, setShowSuggestions] = useState(false);
-  const [suggestions, setSuggestions] = useState([]);
-  const suggestionRef = useRef(null);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const [currentCategory, setCurrentCategory] = useState(() => (typeof window !== 'undefined' && window.__pendingCategory) ? window.__pendingCategory : 'All');
 
@@ -24,55 +22,25 @@ export default function Navbar({ activeTab, setActiveTab, setSelectedProductId, 
     return () => window.removeEventListener('selectCategory', handleCategoryChange);
   }, []);
 
-  // Close suggestions on click outside
-  useEffect(() => {
-    function handleClickOutside(event) {
-      if (suggestionRef.current && !suggestionRef.current.contains(event.target)) {
-        setShowSuggestions(false);
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
-  const handleSearchChange = (e) => {
-    const query = e.target.value;
-    setSearchQuery(query);
-
-    if (query.trim().length === 0) {
-      setSuggestions([]);
-      setShowSuggestions(false);
-      return;
-    }
-
-    setSuggestions(availableFirst(searchProducts(products, query)).slice(0, 5));
-    setShowSuggestions(true);
-  };
-
-  const handleSuggestionClick = (product) => {
-    setSearchQuery('');
-    setShowSuggestions(false);
-    if (setSelectedProductId) {
-      setSelectedProductId(product.id);
-    }
+  const openProduct = (id) => {
+    setSelectedProductId?.(id);
     setActiveTab('catalog');
-    
-    // Dispatch custom event to select product and open its detail page
-    const event = new CustomEvent('selectProduct', { detail: product.id });
-    window.dispatchEvent(event);
+    window.dispatchEvent(new CustomEvent('selectProduct', { detail: id }));
   };
 
-  const handleSearchSubmit = (e) => {
-    e.preventDefault();
-    if (searchQuery.trim().length > 0) {
-      setShowSuggestions(false);
-      setSelectedProductId?.(null); // leave any open product page
-      setActiveTab('catalog');
-      setTimeout(() => {
-        const event = new CustomEvent('filterSearch', { detail: searchQuery });
-        window.dispatchEvent(event);
-      }, 50);
-    }
+  const openCollection = (name) => {
+    setMenuOpen(false);
+    window.__pendingCategory = name;
+    setCurrentCategory(name);
+    setSelectedProductId?.(null);
+    setActiveTab('catalog');
+    window.dispatchEvent(new CustomEvent('selectCategory', { detail: name }));
+  };
+
+  const search = (text) => {
+    setSelectedProductId?.(null); // leave any open product page
+    setActiveTab('catalog');
+    setTimeout(() => window.dispatchEvent(new CustomEvent('filterSearch', { detail: text })), 50); // once the list is on the page
   };
 
   const cartItemsCount = cart.reduce((acc, curr) => acc + curr.qty, 0);
@@ -90,57 +58,16 @@ export default function Navbar({ activeTab, setActiveTab, setSelectedProductId, 
         <div className="navbar-container" style={{ maxWidth: '1280px', margin: '0 auto', padding: '1rem 1.5rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1.5rem' }}>
           
           {/* Logo */}
-          <div className="navbar-logo" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }} onClick={() => setActiveTab('home')}>
+          <button type="button" aria-label={`${layout?.logoText || storeSettings?.storeName || 'Store'}: home page`} className="navbar-logo" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }} onClick={() => setActiveTab('home')}>
             <span style={{ display: 'inline-block', backgroundColor: 'hsl(var(--primary))', color: 'white', borderRadius: '8px', padding: '6px' }}>
               <ShieldCheck size={24} />
             </span>
             <span style={{ fontSize: '1.4rem', fontWeight: '800', color: 'hsl(var(--primary))', letterSpacing: '-0.03em' }}>
               {layout?.logoText || storeSettings?.storeName || 'Health Care'}
             </span>
-          </div>
+          </button>
 
-          {/* Autocomplete Search Bar */}
-          <form onSubmit={handleSearchSubmit} className="navbar-search-form" style={{ flex: 1, maxWidth: '500px', position: 'relative', zIndex: 1001 }} ref={suggestionRef}>
-            <div style={{ position: 'relative' }}>
-              <input
-                type="text"
-                className="form-input"
-                aria-label="Search products"
-                placeholder="Search wheelchairs, beds, BP monitors…"
-                value={searchQuery}
-                onChange={handleSearchChange}
-                onFocus={() => searchQuery.trim() && setShowSuggestions(true)}
-                style={{ paddingLeft: '2.5rem', borderRadius: '99px', border: '1px solid hsl(var(--border))' }}
-              />
-              <Search size={18} style={{ position: 'absolute', left: '1rem', top: '50%', transform: 'translateY(-50%)', color: 'hsl(var(--text-muted))' }} />
-            </div>
-
-            {/* Suggestions Dropdown Box */}
-            {showSuggestions && suggestions.length > 0 && (
-              <div className="suggestions-box">
-                {suggestions.map(p => {
-                  const catParts = String(p.category || '').split('>').map(c => c.trim()).filter(Boolean);
-                  const leafCategory = catParts.length > 0 ? catParts[catParts.length - 1] : (p.category || 'Equipment');
-
-                  return (
-                    <div key={p.id} className="suggestion-item" onClick={() => handleSuggestionClick(p)}>
-                      <img src={imageUrl(p.image, 120)} alt="" style={{ width: '44px', height: '44px', objectFit: 'contain', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '6px', flexShrink: 0 }} />
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontWeight: '700', fontSize: '0.825rem', color: 'hsl(var(--text-main))', lineHeight: '1.35', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {p.title}
-                        </div>
-                        <div style={{ fontSize: '0.725rem', color: '#64748b', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
-                          <span>{leafCategory}</span>
-                          <span>•</span>
-                          <span style={{ color: 'hsl(var(--primary))', fontWeight: '700' }}>₹{Number(p.price).toLocaleString('en-IN')}</span>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </form>
+          <SearchBox layout={layout} onProduct={openProduct} onCollection={openCollection} onSearch={search} />
 
           {/* Support Widget & Action Indicators */}
           <div className="navbar-actions" style={{ display: 'flex', alignItems: 'center', gap: '1.25rem' }}>
@@ -195,7 +122,11 @@ export default function Navbar({ activeTab, setActiveTab, setSelectedProductId, 
         {/* Tab Selection Navigation */}
         {!layout?.hiddenSections?.includes('navigation_menu') && (
           <div style={{ borderTop: '1px solid hsl(var(--border))', backgroundColor: 'hsl(var(--card))' }}>
-            <div style={{ maxWidth: '1280px', margin: '0 auto', padding: '0 1.5rem', display: 'flex', gap: '2rem', overflowX: 'auto' }}>
+            <div className="nav-row">
+              <button type="button" className="shop-menu-button" data-shop-menu aria-expanded={menuOpen} aria-controls="shop-menu" onClick={() => setMenuOpen(o => !o)}>
+                <LayoutGrid size={18} aria-hidden="true" /> Shop <ChevronDown size={16} aria-hidden="true" />
+              </button>
+              <div className="nav-tabs">
               {(layout.navigationTabs || [
                 { id: 'home', label: 'Home', collection: 'home' },
                 { id: 'wheelchairs', label: 'Wheelchairs', collection: 'Wheelchairs' },
@@ -232,16 +163,9 @@ export default function Navbar({ activeTab, setActiveTab, setSelectedProductId, 
                 }
 
                 const handleNavClick = () => {
-                  if (target === 'home' || target === 'services' || target === 'blog' || target === 'faq' || target === 'userPortal') {
-                    setActiveTab(target === 'faq' ? 'blog' : target);
-                  } else {
-                    const catTarget = target || 'All';
-                    if (typeof window !== 'undefined') window.__pendingCategory = catTarget;
-                    setCurrentCategory(catTarget);
-                    setSelectedProductId?.(null);
-                    setActiveTab('catalog');
-                    window.dispatchEvent(new CustomEvent('selectCategory', { detail: catTarget }));
-                  }
+                  setMenuOpen(false);
+                  if (target === 'home' || target === 'services' || target === 'blog' || target === 'faq' || target === 'userPortal') setActiveTab(target === 'faq' ? 'blog' : target);
+                  else openCollection(target || 'All');
                 };
 
                 const isStorePage = target === 'home' || target === 'services' || target === 'blog' || target === 'faq' || target === 'userPortal';
@@ -285,11 +209,13 @@ export default function Navbar({ activeTab, setActiveTab, setSelectedProductId, 
                   </button>
                 );
               })}
+              </div>
             </div>
           </div>
         )}
 
       </div>
+      {menuOpen && <ShopMenu layout={layout} onClose={() => setMenuOpen(false)} onChoose={openCollection} />}
 
       {/* Sticky Mobile Bottom Navigation Bar (<768px viewport) */}
       <nav className="mobile-bottom-nav" aria-label="Main" style={{
@@ -302,16 +228,18 @@ export default function Navbar({ activeTab, setActiveTab, setSelectedProductId, 
           onClick={() => setActiveTab('home')}
           style={{ background: 'none', border: 'none', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px', color: activeTab === 'home' ? 'hsl(var(--primary))' : '#64748b', fontSize: '0.7rem', fontWeight: '600' }}
         >
-          <ShieldCheck size={20} />
+          <HomeIcon size={20} />
           <span>Home</span>
         </button>
 
         <button 
-          onClick={() => { setSelectedProductId?.(null); setActiveTab('catalog'); }}
+          data-shop-menu
+          aria-expanded={menuOpen}
+          onClick={() => setMenuOpen(o => !o)}
           style={{ background: 'none', border: 'none', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px', color: activeTab === 'catalog' ? 'hsl(var(--primary))' : '#64748b', fontSize: '0.7rem', fontWeight: '600' }}
         >
-          <Search size={20} />
-          <span>Catalog</span>
+          <LayoutGrid size={20} />
+          <span>Shop</span>
         </button>
 
         <button 

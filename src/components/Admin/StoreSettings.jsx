@@ -38,6 +38,7 @@ export default function StoreSettings() {
     enableRazorpay: s.enableRazorpay ?? true,
     razorpayMerchantName: s.razorpayMerchantName || 'AyuMedCare',
     enableCod: s.enableCod ?? true,
+    enableWhatsappOrders: s.enableWhatsappOrders ?? true,
     enableUpiDirect: s.enableUpiDirect ?? true,
     upiId: s.upiId || '',
     // Shown on the Terms, Privacy, Refund and Shipping pages
@@ -282,6 +283,14 @@ export default function StoreSettings() {
                       checked={enableCod} 
                       onChange={(e) => setEnableCod(e.target.checked)}
                     />
+                  </label>
+
+                  <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', marginTop: '1rem' }}>
+                    <div>
+                      <strong style={{ display: 'block', fontSize: '0.85rem' }}>“Order on WhatsApp” at checkout</strong>
+                      <span style={{ fontSize: '0.7rem', color: '#64748b' }}>Customers can send you their cart and address as a message instead of ordering online</span>
+                    </div>
+                    <input type="checkbox" checked={values.enableWhatsappOrders} onChange={(e) => set('enableWhatsappOrders')(e.target.checked)} />
                   </label>
                 </div>
               </div>

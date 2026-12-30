@@ -4,7 +4,7 @@ import { cleanCustomer, withCustomer, withOrder } from '../customers';
 import { newProductFromCsv } from '../productCsv';
 import { istDate, istStamp } from '../time';
 import { isPickup } from '../orders';
-import { DEFAULT_PICKUP_ADDRESS } from '../cart';
+import { DEFAULT_PICKUP_ADDRESS, hasOptions } from '../cart';
 import { db, auth, serverTimestamp, deleteField, doc, setDoc, getDoc, getDocs, getDocsFromServer, arrayUnion, runTransaction, callFunction, writeBatch, onSnapshot, collection, deleteDoc, onIdTokenChanged, signOut, query, where } from '../config/firebase';
 import { PUBLISHED_STATUS, isPublished, withoutCost, deduplicateProducts, applyChanges, allCopyIds } from '../catalog';
 import { withStoreName, withProductBrand } from '../storeName';
@@ -1050,6 +1050,10 @@ export const AppProvider = ({ children }) => {
       const index = byHandle >= 0 ? byHandle : list.findIndex(same('sku'));
       // A product already in the shop keeps its web address and everything the file doesn't mention
       const product = index >= 0 ? { ...newProd, id: list[index].id, handle: list[index].handle || newProd.handle } : { ...newProductFromCsv(newProd), id: newProductId() };
+      // Files don't say which sizes are sold out, so that stays as it was
+      if (index >= 0 && product.options) product.options = product.options.map(o => ({ ...o, soldOut: !!list[index].options?.find(x => x.name === o.name)?.soldOut }));
+      // A file without sizes can't change the prices of a product that has them
+      if (index >= 0 && !product.options && hasOptions(list[index])) { delete product.price; delete product.mrp; }
       if (index >= 0) list[index] = { ...list[index], ...product };
       else list.unshift(product);
       return product;

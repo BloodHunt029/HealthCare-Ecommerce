@@ -2,11 +2,12 @@ import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ShoppingBag, Trash2, ArrowRight, CheckCircle2, X, MessageSquare, Store, Truck, Printer, Minus, Plus, Phone, Lock } from 'lucide-react';
 import { AppContext } from '../../context/AppContext';
 import { callFunction } from '../../config/firebase';
-import { formatPrice, imageUrl } from '../../catalog';
+import { formatPrice } from '../../catalog';
 import { cartLines, cartTotals, checkoutErrors, couponProblem, mobileNumber, paymentMethods, pickupPlace, storeUpiId } from '../../cart';
 import { isPickup } from '../../orders';
 import { phoneHref, whatsappHref } from '../../contact';
 import Field from './Field';
+import ProductPhoto from './ProductPhoto';
 
 function useCart() {
   const { cart, storeProducts, catalogSettled } = useContext(AppContext);
@@ -19,10 +20,10 @@ function CartLines({ lines, disabled = false }) {
     <ul className="cart-lines">
       {lines.map(line => (
         <li key={line.key}>
-          <img src={imageUrl(line.image, 150)} alt="" width="64" height="64" />
+          <ProductPhoto src={line.image} size={64} />
           <div className="cart-line-main">
             <div className="cart-line-title">{line.title}</div>
-            {line.variant && <div className="cart-line-note">Size: {line.variant}</div>}
+            {line.variant && <div className="cart-line-note">{line.optionName}: {line.variant}</div>}
             <div className="cart-line-note">{formatPrice(line.price)} each</div>
             {line.backorder && <div className="cart-line-note">On backorder: we will confirm the delivery date.</div>}
             {line.problem && <div className="field-error">{line.problem}</div>}
@@ -203,8 +204,13 @@ export function Checkout({ setActiveTab, onNavigate }) {
   const orderText = () => [
     'Hello, I would like to place this order:',
     ...lines.map(l => `- ${l.title}${l.variant ? ` (${l.variant})` : ''} x ${l.qty}`),
+    coupon && !couponNow && `Coupon: ${coupon.code}`,
     `Total shown: ${formatPrice(totals.total)}`,
-    pickup ? `I will collect it from ${pickupFrom}` : form.pincode && `Pincode: ${form.pincode}`
+    form.name.trim() && `Name: ${form.name.trim()}`,
+    form.phone.trim() && `Mobile: ${form.phone.trim()}`,
+    pickup ? `I will collect it from ${pickupFrom}`
+      : [form.address, form.city, form.pincode].some(v => v.trim()) && `Deliver to: ${[form.address, form.city, form.pincode].map(v => v.trim()).filter(Boolean).join(', ')}`,
+    form.gst && form.gstNumber.trim() && `GSTIN: ${form.gstNumber.trim()}`
   ].filter(Boolean).join('\n');
 
   // What an online payment was started with (to reuse that payment if nothing changed)
@@ -441,6 +447,11 @@ export function Checkout({ setActiveTab, onNavigate }) {
           <button type="submit" className="btn btn-primary btn-wide" disabled={busy || cartProblem || !!couponNow || !paymentMethod || !!failure?.paid}>
             {busy ? 'Please wait…' : <><Lock size={16} aria-hidden="true" /> {paymentMethod === 'razorpay' ? `Pay ${formatPrice(totals.total)}` : `Place order: ${formatPrice(totals.total)}`}</>}
           </button>
+          {storeSettings?.enableWhatsappOrders !== false && !failure && !cartProblem && !couponNow && (
+            <a className="btn btn-whatsapp btn-wide" target="_blank" rel="noopener noreferrer" href={whatsappHref(storeSettings, orderText())}>
+              <MessageSquare size={18} aria-hidden="true" /> Order on WhatsApp
+            </a>
+          )}
           <p className="cart-hint">Prices include GST.</p>
         </section>
       </form>

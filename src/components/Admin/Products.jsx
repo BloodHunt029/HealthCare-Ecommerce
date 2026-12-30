@@ -3,7 +3,8 @@ import { collectionProblem, isInCollection, slugify, storeCollections } from '..
 import { changedFields } from '../../storeSettings';
 import { readImage } from './readImage';
 import { AppContext } from '../../context/AppContext';
-import { canBackorder } from '../../cart';
+import { canBackorder, hasOptions } from '../../cart';
+import ProductOptions, { optionsProblem } from './ProductOptions';
 import { productsFromCsv } from '../../productCsv';
 import { Plus, Edit2, Trash2, Search, Eye, Save, ArrowLeft, Upload, Download, FileText, CheckCircle, Settings, Image, Code } from 'lucide-react';
 
@@ -38,6 +39,8 @@ export default function Products() {
   const [allowBackorder, setAllowBackorder] = useState(false);
   const [specificationsText, setSpecificationsText] = useState('');
 
+  const [options, setOptions] = useState([]); // sizes, packs or colours: see ProductOptions
+  const [optionName, setOptionName] = useState('Size');
   const [price, setPrice] = useState(0);
   const [mrp, setMrp] = useState(0);
   const [gstRate, setGstRate] = useState(''); // empty: the store's default rate
@@ -93,6 +96,8 @@ export default function Products() {
       (Array.isArray(prod.specifications) ? prod.specifications.map(s => `• ${s.name}: ${s.value}`).join('\n') : String(prod.specifications || ''))
     );
 
+    setOptions(Array.isArray(prod.options) ? prod.options : []);
+    setOptionName(prod.optionName || 'Size');
     setPrice(prod.price);
     setMrp(prod.mrp || 0);
     setGstRate(prod.gstRate ?? '');
@@ -138,6 +143,8 @@ export default function Products() {
     setAllowBackorder(false);
     setSpecificationsText('');
 
+    setOptions([]);
+    setOptionName('Size');
     setPrice(0);
     setMrp(0);
     setGstRate('');
@@ -200,8 +207,11 @@ export default function Products() {
           })
         : [],
       productType: productType || 'None',
-      price: Number(price),
-      mrp: Number(mrp) || 0,
+      // With options, the first one's price is the product's own (lists, search engines, exports)
+      price: Number(options.length ? options[0].price : price),
+      mrp: Number(options.length ? options[0].mrp : mrp) || 0,
+      options: options.map(o => ({ name: String(o.name).trim(), price: Number(o.price) || 0, mrp: Number(o.mrp) || 0, soldOut: !!o.soldOut })),
+      optionName: optionName.trim() || 'Size',
       gstRate: gstRate === '' ? null : Number(gstRate),
       hsnCode: hsnCode.trim(),
       offerTag: offerTag ? offerTag.trim() : '',
@@ -234,7 +244,9 @@ export default function Products() {
 
   const handleSaveProduct = async (e) => {
     if (e) e.preventDefault();
-    if (!title || price <= 0) return showToast('Error: enter a title and a sale price.', 'error');
+    const wrong = optionsProblem(options);
+    if (wrong) return showToast(`Error: ${wrong}`, 'error');
+    if (!title || (!options.length && price <= 0)) return showToast('Error: enter a title and a sale price.', 'error');
     if (isAddingNew && !images.length) return showToast('Error: add at least one photo.', 'error');
 
     const values = formValues();
@@ -343,13 +355,14 @@ export default function Products() {
       row[5] = escapeCsvVal(p.category || '');
       row[6] = escapeCsvVal(p.tags || '');
       row[7] = escapeCsvVal(p.status === 'Draft' ? 'FALSE' : 'TRUE');
-      row[8] = escapeCsvVal('Title');
-      row[9] = escapeCsvVal('Default Title');
+      const sizes = hasOptions(p) ? p.options : [];
+      row[8] = escapeCsvVal(sizes.length ? p.optionName || 'Size' : 'Title');
+      row[9] = escapeCsvVal(sizes.length ? sizes[0].name : 'Default Title');
       row[17] = escapeCsvVal(p.sku || '');
       row[20] = escapeCsvVal(p.stock ?? '');
       row[21] = escapeCsvVal(canBackorder(p) ? 'continue' : 'deny');
-      row[23] = escapeCsvVal(p.price || 0);
-      row[24] = escapeCsvVal(p.mrp || 0);
+      row[23] = escapeCsvVal((sizes[0] || p).price || 0);
+      row[24] = escapeCsvVal((sizes[0] || p).mrp || 0);
       row[31] = escapeCsvVal(p.barcode || '');
       const photos = p.images?.length ? p.images : [p.image].filter(Boolean);
       row[32] = escapeCsvVal(photos[0] || '');
@@ -358,7 +371,15 @@ export default function Products() {
       row[90] = escapeCsvVal(p.status ? p.status.toLowerCase() : 'active');
 
       csvStr += row.join(',') + '\r\n';
-      // Like Shopify: a row of its own for every other photo
+      // Like Shopify: a row of its own for every other size and photo
+      sizes.slice(1).forEach(o => {
+        const extra = new Array(SHOPIFY_CSV_HEADERS.length).fill('""');
+        extra[0] = row[0];
+        extra[9] = escapeCsvVal(o.name);
+        extra[23] = escapeCsvVal(o.price);
+        extra[24] = escapeCsvVal(o.mrp || 0);
+        csvStr += extra.join(',') + '\r\n';
+      });
       photos.slice(1).forEach((photo, i) => {
         const extra = new Array(SHOPIFY_CSV_HEADERS.length).fill('""');
         extra[0] = row[0];
@@ -428,7 +449,7 @@ export default function Products() {
         const { products: rows, hasStock, problem } = productsFromCsv(rawText);
         setImportedParsedRows(rows);
         setImportHasStock(hasStock);
-        setImportStatusMsg(problem || `Found ${rows.length} ${rows.length === 1 ? 'product' : 'products'}. Products already in the shop change only where the file has a value.`);
+        setImportStatusMsg(problem || `Found ${rows.length} ${rows.length === 1 ? 'product' : 'products'}. Products already in the shop change only where the file has a value. Products with sizes keep their prices unless the file lists the sizes.`);
       } catch (err) {
         console.error(err);
         setImportStatusMsg('Error parsing CSV file format.');
@@ -813,8 +834,9 @@ export default function Products() {
               {/* Pricing & Offer details card */}
               <div className="card" style={{ backgroundColor: 'white', padding: '1.5rem', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
                 <h3 style={{ fontSize: '0.9rem', fontWeight: '800', marginBottom: '1rem', color: '#1e293b' }}>Pricing & Promotional Offer</h3>
+                {options.length > 0 && <p style={{ fontSize: '0.8rem', color: '#64748b', marginBottom: '1rem' }}>This product has options, so its prices are set under “Sizes and other options”.</p>}
                 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+                <div hidden={options.length > 0} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
                   <div className="form-group" style={{ marginBottom: 0 }}>
                     <label className="form-label" style={{ fontWeight: '700' }}>Selling Price (₹)</label>
                     <div style={{ position: 'relative' }}>
@@ -894,6 +916,8 @@ export default function Products() {
                   )}
                 </div>
               </div>
+
+              <ProductOptions options={options} optionName={optionName} price={price} mrp={mrp} onOptions={setOptions} onName={setOptionName} />
 
               {/* Inventory details card */}
               <div className="card" style={{ backgroundColor: 'white', padding: '1.5rem', borderRadius: '8px', border: '1px solid #e2e8f0' }}>

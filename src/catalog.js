@@ -166,5 +166,49 @@ export function searchProducts(products, query) {
     .map(x => x.p);
 }
 
+const words = (text) => plain(text).split(/[^a-z]+/).filter(w => w.length > 3);
+const vocabularies = new WeakMap();
+const vocabulary = (products) => {
+  if (!vocabularies.has(products)) {
+    const count = new Map();
+    products.forEach(p => new Set(words([p.title, p.brand, ...departmentsOf(p)].join(' '))).forEach(w => count.set(w, (count.get(w) || 0) + 1)));
+    vocabularies.set(products, count);
+  }
+  return vocabularies.get(products);
+};
+
+/** How many letters to add, drop, change or swap to get from one word to the other. */
+function editDistance(a, b) {
+  let before = [], last = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++) {
+      row[j] = Math.min(last[j] + 1, row[j - 1] + 1, last[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) row[j] = Math.min(row[j], before[j - 2] + 1);
+    }
+    before = last; last = row;
+  }
+  return last[b.length];
+}
+
+/** A search that finds nothing, with its misspelt words put right. Null when there's no better guess. */
+export function correctedSearch(products, query) {
+  const known = vocabulary(products);
+  let changed = false;
+  const fixed = plain(query).split(/\s+/).filter(Boolean).map(word => {
+    if (word.length < 4 || /[^a-z]/.test(word) || searchProducts(products, word).length) return word;
+    const allowed = word.length > 6 ? 2 : 1;
+    let best = null;
+    for (const [w, n] of known) {
+      if (Math.abs(w.length - word.length) > allowed) continue;
+      const d = editDistance(word, w);
+      if (d <= allowed && (!best || d < best.d || (d === best.d && n > best.n))) best = { w, d, n };
+    }
+    if (best) changed = true;
+    return best?.w || word;
+  }).join(' ');
+  return changed && searchProducts(products, fixed).length ? fixed : null;
+}
+
 /** The same order, with products that can't be bought right now moved to the end. */
 export const availableFirst = (products) => [...products.filter(p => maxQuantity(p) > 0), ...products.filter(p => maxQuantity(p) === 0)];

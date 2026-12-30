@@ -1,6 +1,7 @@
 import React, { useContext, useState, useRef, useEffect } from 'react';
 import { AppContext } from '../../context/AppContext';
 import { findCollection, storeCollections } from '../../collections';
+import { homeSections } from '../../homeSections';
 import { readImage } from './readImage';
 import { useEdits } from './useEdits';
 import Home from '../Storefront/Home';
@@ -32,6 +33,10 @@ export default function OnlineStore({ setActiveAdminTab }) {
     announcementBar: layout.announcementBar || '',
     heroTitle: layout.heroTitle || '',
     heroSubtitle: layout.heroSubtitle || '',
+    heroCTA: layout.heroCTA || '',
+    heroImage: layout.heroImage || '',
+    bannerButton: layout.bannerButton || '',
+    bannerCollection: layout.bannerCollection || 'All',
     bannerTitle: layout.bannerTitle || '',
     bannerSubtitle: layout.bannerSubtitle || '',
     bannerImage: layout.bannerImage || '',
@@ -44,7 +49,7 @@ export default function OnlineStore({ setActiveAdminTab }) {
     footerContactEmail: layout.footerContactEmail || storeSettings?.storeEmail || '',
     footerCopyrightText: layout.footerCopyrightText || '© 2026 AyuMedCare. All rights reserved.',
     navigationTabs: layout.navigationTabs || [],
-    sectionsOrder: layout.sectionsOrder || ['hero', 'trust', 'collections', 'featured', 'video', 'blog'],
+    sectionsOrder: homeSections(layout),
     hiddenSections: layout.hiddenSections || [],
     imageBannerImage: layout.imageBannerImage || '',
     imageBannerTitle: layout.imageBannerTitle || '',
@@ -113,7 +118,9 @@ export default function OnlineStore({ setActiveAdminTab }) {
     if (e) e.preventDefault();
     if (!hasUnsavedChanges) return showToast('Nothing to save: the website already shows this.', 'info');
     setSaving(true);
-    const done = 'productsPerPage' in changes ? { ...changes, productsPerPage: Number(changes.productsPerPage) || 20 } : changes;
+    const done = { ...changes };
+    if ('productsPerPage' in changes) done.productsPerPage = Number(changes.productsPerPage) || 20;
+    if ('sectionsOrder' in changes) done.homeSectionsAdded = true; // from now on the saved list is complete
     const ok = await updateLayout(done);
     setSaving(false);
     if (!ok) return;
@@ -436,6 +443,9 @@ export default function OnlineStore({ setActiveAdminTab }) {
       case 'collections': return 'Collection List (Circles)';
       case 'featured': case 'featured_collection': return 'Featured Collection Grid';
       case 'banner': case 'slideshow': case 'confidence_banner': return 'Confidence Promo Slider Banner';
+      case 'offers': return 'Offers';
+      case 'recent': return 'Recently Viewed';
+      case 'brands': return 'Shop by Brand';
       case 'image_banner': return 'Image Banner';
       case 'collection_with_image': return 'Collection with Image';
       case 'logo_list': return 'Brands Logo List';
@@ -456,6 +466,9 @@ export default function OnlineStore({ setActiveAdminTab }) {
     { type: 'collections', name: 'Collection list', category: 'Collections', desc: 'Circular category navigation row for fast medical equipment browsing.' },
     { type: 'collection_with_image', name: 'Collection with image', category: 'Collections', desc: 'Featured category showcase side-by-side with an uploaded banner.' },
     { type: 'featured', name: 'Featured collection', category: 'Collections', desc: 'Top grid listing curated catalog items.' },
+    { type: 'offers', name: 'Offers', category: 'Products', desc: 'The four biggest real reductions from MRP, picked automatically.' },
+    { type: 'recent', name: 'Recently viewed', category: 'Products', desc: 'Products this shopper looked at before. Hidden for new visitors.' },
+    { type: 'brands', name: 'Shop by brand', category: 'Collections', desc: 'The brands you stock most, each opening its products.' },
     { type: 'blog', name: 'Caregiver Blog posts', category: 'Content', desc: 'Horizontal medical advice and care guide summary cards.' },
     { type: 'rich_text', name: 'Rich text', category: 'Content', desc: 'Focused brand mission, sterilization standards, or custom paragraph box.' },
     { type: 'logo_list', name: 'Logo list', category: 'Media', desc: 'Display clinical partner, hospital, or brand logos.' },
@@ -1144,7 +1157,6 @@ export default function OnlineStore({ setActiveAdminTab }) {
                 {selectedSection === 'hero' && (
                   <div>
                     {renderVisibilityBanner('hero', 'Hero Header Banner')}
-                    {renderSectionSizeControls('hero')}
                     <div className="form-group">
                       <label className="form-label">Hero Title Text</label>
                       <input type="text" className="form-input" value={heroTitle} onChange={(e) => setHeroTitle(e.target.value)} />
@@ -1157,6 +1169,20 @@ export default function OnlineStore({ setActiveAdminTab }) {
                         value={heroSubtitle} 
                         onChange={(e) => setHeroSubtitle(e.target.value)}
                       ></textarea>
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label" htmlFor="hero-cta">Main button text</label>
+                      <input id="hero-cta" type="text" className="form-input" maxLength={40} value={values.heroCTA} placeholder="Browse products" onChange={(e) => set('heroCTA')(e.target.value)} />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label" htmlFor="hero-photo">Photo (your shop, team or a product)</label>
+                      <input id="hero-photo" type="file" accept="image/*" style={{ fontSize: '0.75rem', display: 'block', width: '100%' }} onChange={(e) => handleJpgUpload(e, set('heroImage'))} />
+                      {values.heroImage ? (
+                        <>
+                          <img src={values.heroImage} alt="Top photo" style={{ width: '100%', height: '110px', objectFit: 'cover', borderRadius: '4px', marginTop: '0.5rem' }} />
+                          <button type="button" className="btn btn-outline" style={{ marginTop: '0.5rem' }} onClick={() => set('heroImage')('')}>Remove photo</button>
+                        </>
+                      ) : <p style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.35rem' }}>Without one, a photo of one of your hospital beds is shown.</p>}
                     </div>
                   </div>
                 )}
@@ -1216,6 +1242,18 @@ export default function OnlineStore({ setActiveAdminTab }) {
                     <div className="form-group">
                       <label className="form-label">Banner Subtitle Promo</label>
                       <textarea className="form-input" style={{ minHeight: '60px', fontFamily: 'inherit' }} value={bannerSubtitle} onChange={(e) => setBannerSubtitle(e.target.value)}></textarea>
+                    </div>
+                    {bannerImage && <button type="button" className="btn btn-outline" style={{ marginBottom: '1rem' }} onClick={() => setBannerImage('')}>Remove banner photo</button>}
+                    <div className="form-group">
+                      <label className="form-label" htmlFor="banner-button">Button text</label>
+                      <input id="banner-button" type="text" className="form-input" maxLength={40} value={values.bannerButton} placeholder="Shop now" onChange={(e) => set('bannerButton')(e.target.value)} />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label" htmlFor="banner-collection">Button opens</label>
+                      <select id="banner-collection" className="form-input" value={values.bannerCollection} onChange={(e) => set('bannerCollection')(e.target.value)}>
+                        <option value="All">All products</option>
+                        {collectionOptions(values.bannerCollection)}
+                      </select>
                     </div>
                   </div>
                 )}
@@ -1604,6 +1642,7 @@ export default function OnlineStore({ setActiveAdminTab }) {
         {/* Right Preview Pane (Direct Real Storefront Rendering in Editing Page) */}
         {(() => {
           const liveEditingLayout = {
+    homeSectionsAdded: true,
             ...layout,
             ...values,
             isMobileViewport: viewportMode === 'mobile'

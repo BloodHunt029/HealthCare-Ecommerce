@@ -2,9 +2,10 @@ import React, { useContext, useState, useEffect, useMemo } from 'react';
 import { AppContext } from '../../context/AppContext';
 import { SlidersHorizontal, X } from 'lucide-react';
 import ProductCard, { ProductGridLoading } from './ProductCard';
-import { availableFirst, brandKey, discountPercent, productsInCollection, searchProducts } from '../../catalog';
+import { availableFirst, brandKey, correctedSearch, discountPercent, productsInCollection, searchProducts } from '../../catalog';
 import { collectionLabel, findCollection, storeCollections } from '../../collections';
-import { maxQuantity } from '../../cart';
+import { maxQuantity, priceRange } from '../../cart';
+import { facetsFor, matchesFacets } from '../../facets';
 
 export default function Catalog({ setSelectedProductId, initialSearchVal }) {
   const { storeProducts: products, productsLoaded, layout } = useContext(AppContext);
@@ -16,6 +17,7 @@ export default function Catalog({ setSelectedProductId, initialSearchVal }) {
   const [sortBy, setSortBy] = useState('recommended');
   const [searchQuery, setSearchQuery] = useState('');
   const [inStockOnly, setInStockOnly] = useState(false);
+  const [facets, setFacets] = useState({}); // e.g. { weight: '120' }
   const [filtersOpen, setFiltersOpen] = useState(false); // phones only: always shown on wide screens
   const [displayPerPage, setDisplayPerPage] = useState(() => String(layout?.productsPerPage || 20));
   const [currentPage, setCurrentPage] = useState(1);
@@ -30,7 +32,7 @@ export default function Catalog({ setSelectedProductId, initialSearchVal }) {
   // Reset page to 1 whenever filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [selectedCategory, selectedBrand, priceFilter, searchQuery, inStockOnly, sortBy, displayPerPage]);
+  }, [selectedCategory, selectedBrand, priceFilter, facets, searchQuery, inStockOnly, sortBy, displayPerPage]);
 
   // Handle incoming searches or category selections from other pages
   useEffect(() => {
@@ -42,6 +44,7 @@ export default function Catalog({ setSelectedProductId, initialSearchVal }) {
       setSearchQuery('');
       setPriceFilter('All');
       setSelectedBrand('All');
+      setFacets({});
       setSelectedProductId(null);
     };
 
@@ -50,15 +53,23 @@ export default function Catalog({ setSelectedProductId, initialSearchVal }) {
       setSelectedCategory('All');
       setPriceFilter('All');
       setSelectedBrand('All');
+      setFacets({});
       setSelectedProductId(null);
+    };
+
+    const handleFilterBrand = (e) => {
+      handleFilterSearch({ detail: '' });
+      setSelectedBrand(e.detail);
     };
 
     window.addEventListener('selectCategory', handleSelectCategory);
     window.addEventListener('filterSearch', handleFilterSearch);
+    window.addEventListener('filterBrand', handleFilterBrand);
 
     return () => {
       window.removeEventListener('selectCategory', handleSelectCategory);
       window.removeEventListener('filterSearch', handleFilterSearch);
+      window.removeEventListener('filterBrand', handleFilterBrand);
     };
   }, [setSelectedProductId]);
 
@@ -102,8 +113,11 @@ export default function Catalog({ setSelectedProductId, initialSearchVal }) {
     ? 'Medical equipment and daily care products for home. Choose a collection to narrow the list.'
     : findCollection(selectedCategory, layout)?.description || '';
 
-  // Filter logic
-  const filteredProducts = searchProducts(productsInCollection(products, selectedCategory, layout), searchQuery).filter(p => {
+  // Search, with a misspelt word put right when nothing matches it
+  const inCollection = productsInCollection(products, selectedCategory, layout);
+  const exact = searchProducts(inCollection, searchQuery);
+  const corrected = productsLoaded && !exact.length ? correctedSearch(inCollection, searchQuery) : null;
+  const matchingProducts = (corrected ? searchProducts(inCollection, corrected) : exact).filter(p => {
     if (!p) return false;
 
     if (inStockOnly && maxQuantity(p) === 0) return false;
@@ -113,7 +127,7 @@ export default function Catalog({ setSelectedProductId, initialSearchVal }) {
     
     // Price filter
     if (priceFilter !== 'All') {
-      const priceNum = Number(p.price) || 0;
+      const priceNum = priceRange(p).from;
       if (priceFilter === 'under2k' && priceNum >= 2000) return false;
       if (priceFilter === '2k-10k' && (priceNum < 2000 || priceNum > 10000)) return false;
       if (priceFilter === 'over10k' && priceNum <= 10000) return false;
@@ -121,12 +135,14 @@ export default function Catalog({ setSelectedProductId, initialSearchVal }) {
 
     return true;
   });
+  const facetChoices = facetsFor(matchingProducts, facets);
+  const filteredProducts = matchingProducts.filter(p => matchesFacets(p, facets));
 
   // Sort logic
   // "Recommended" keeps the collection's order (or the best search matches), sold-out products last
   const sortedProducts = sortBy === 'recommended' ? availableFirst(filteredProducts) : [...filteredProducts].sort((a, b) => {
-    if (sortBy === 'price-low') return a.price - b.price;
-    if (sortBy === 'price-high') return b.price - a.price;
+    if (sortBy === 'price-low') return priceRange(a).from - priceRange(b).from;
+    if (sortBy === 'price-high') return priceRange(b).from - priceRange(a).from;
     if (sortBy === 'discount') return discountPercent(b) - discountPercent(a);
     return a.title.localeCompare(b.title);
   });
@@ -138,6 +154,7 @@ export default function Catalog({ setSelectedProductId, initialSearchVal }) {
     setSelectedBrand('All');
     setSearchQuery('');
     setInStockOnly(false);
+    setFacets({});
   };
 
   const priceLabels = { under2k: 'Under ₹2,000', '2k-10k': '₹2,000 to ₹10,000', over10k: 'Over ₹10,000' };
@@ -145,6 +162,7 @@ export default function Catalog({ setSelectedProductId, initialSearchVal }) {
     selectedCategory !== 'All' && { label: shownCategory, clear: () => setSelectedCategory('All') },
     selectedBrand !== 'All' && { label: brands.find(b => b.key === selectedBrand)?.name || selectedBrand, clear: () => setSelectedBrand('All') },
     priceFilter !== 'All' && { label: priceLabels[priceFilter], clear: () => setPriceFilter('All') },
+    ...facetChoices.map(f => facets[f.id] && { label: `${f.label}: ${f.options.find(o => o.id === facets[f.id])?.label}`, clear: () => setFacets(c => ({ ...c, [f.id]: undefined })) }),
     inStockOnly && { label: 'In stock', clear: () => setInStockOnly(false) },
     searchQuery.trim() && { label: `"${searchQuery}"`, clear: () => setSearchQuery('') }
   ].filter(Boolean);
@@ -161,10 +179,10 @@ export default function Catalog({ setSelectedProductId, initialSearchVal }) {
       {/* Category Heading & Description at the Top */}
       <div className="catalog-header">
         <h1 className="catalog-title">
-          {searchQuery.trim() ? `Results for “${searchQuery.trim()}”` : shownCategory === 'All' ? 'All products' : shownCategory}
+          {searchQuery.trim() ? `Results for “${corrected || searchQuery.trim()}”` : shownCategory === 'All' ? 'All products' : shownCategory}
         </h1>
         <p className="catalog-desc">
-          {searchQuery.trim() ? '' : description}
+          {corrected ? `Nothing matched “${searchQuery.trim()}”, so we searched for “${corrected}”.` : searchQuery.trim() ? '' : description}
         </p>
       </div>
 
@@ -175,7 +193,7 @@ export default function Catalog({ setSelectedProductId, initialSearchVal }) {
           </button>
           <label>
             <span>Collection</span>
-            <select className="form-input" value={shownCategory} onChange={(e) => setSelectedCategory(e.target.value)}>
+            <select className="form-input" value={shownCategory} onChange={(e) => { setSelectedCategory(e.target.value); setFacets({}); }}>
               {categories.map(cat => <option key={cat} value={cat}>{cat === 'All' ? 'All collections' : cat}</option>)}
             </select>
           </label>
@@ -193,6 +211,15 @@ export default function Catalog({ setSelectedProductId, initialSearchVal }) {
               {brands.map(b => <option key={b.key} value={b.key}>{b.name} ({b.count})</option>)}
             </select>
           </label>
+          {facetChoices.map(f => (
+            <label key={f.id}>
+              <span>{f.label}</span>
+              <select className="form-input" value={facets[f.id] || ''} onChange={(e) => setFacets(c => ({ ...c, [f.id]: e.target.value || undefined }))}>
+                <option value="">{f.any}</option>
+                {f.options.map(o => <option key={o.id} value={o.id}>{o.label} ({o.count})</option>)}
+              </select>
+            </label>
+          ))}
           <label className="catalog-check">
             <input type="checkbox" checked={inStockOnly} onChange={(e) => setInStockOnly(e.target.checked)} /> In stock only
           </label>
@@ -207,6 +234,8 @@ export default function Catalog({ setSelectedProductId, initialSearchVal }) {
             </select>
           </label>
         </div>
+
+        {facetChoices.some(f => facets[f.id]) && <p className="cart-hint">Only products whose details state this are shown. Ask us if you are unsure about another one.</p>}
 
         <div className="catalog-status">
           {productsLoaded && (
