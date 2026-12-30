@@ -11,6 +11,7 @@ export const SCREEN_ROLES = {
   leads: [ALL, ORDERS],
   customers: [ALL, ORDERS],
   products: [ALL, CATALOG],
+  inventory: [ALL, CATALOG],
   collections: [ALL, CATALOG],
   discounts: [ALL, MARKETING],
   content: [ALL, CATALOG, CONTENT],

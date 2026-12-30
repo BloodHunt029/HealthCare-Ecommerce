@@ -1,10 +1,13 @@
 import React, { useContext, useMemo, useState } from 'react';
-import { ArrowUpRight, Inbox, IndianRupee, Receipt, ShieldAlert, ShoppingBag } from 'lucide-react';
+import { ChevronRight, Inbox, IndianRupee, Plus, Receipt, ShieldAlert, ShoppingBag, Boxes } from 'lucide-react';
 import { AppContext } from '../../context/AppContext';
 import { canOpen } from '../../adminAccess';
 import { paymentLabel } from '../../orders';
 import { dateRange, orderDay, ordersBetween, saleAmount, salesChart } from '../../sales';
-import { addDays, istDate } from '../../time';
+import { addDays, istDate, istStamp } from '../../time';
+import { bestSellers, hasNoPhoto, inTab, isLowStock, isSoldOut, ORDER_TABS, percentChange, previousRange, PRODUCT_TABS } from '../../adminLists';
+
+const SAMPLE_GST = '33AAAAA0000A1Z5'; // came with the shop's first settings; never a real number
 
 const PRESETS = {
   today: 'Today', yesterday: 'Yesterday', '7days': 'Last 7 days', '30days': 'Last 30 days',
@@ -12,23 +15,20 @@ const PRESETS = {
 };
 const rupees = (amount) => `₹${Math.round(amount).toLocaleString('en-IN')}`;
 
-function StatCard({ icon: Icon, label, value, note }) {
+function StatCard({ icon: Icon, label, value, note, change }) {
   return (
-    <div className="card" style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
-      <div style={{ backgroundColor: 'hsl(var(--secondary))', color: 'hsl(var(--secondary-foreground))', padding: '0.75rem', borderRadius: '12px' }}>
-        <Icon size={24} aria-hidden="true" />
-      </div>
-      <div>
-        <span style={{ fontSize: '0.8rem', color: 'hsl(var(--text-muted))', fontWeight: '600', display: 'block' }}>{label}</span>
-        <strong style={{ fontSize: '1.35rem' }}>{value}</strong>
-        {note && <span style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))', display: 'block' }}>{note}</span>}
-      </div>
+    <div className="card admin-stat">
+      <Icon size={18} aria-hidden="true" />
+      <span>{label}</span>
+      <strong>{value}</strong>
+      {change != null && <em className={change > 0 ? 'up' : change < 0 ? 'down' : ''}>{change > 0 ? '▲' : change < 0 ? '▼' : ''} {change === 0 ? 'Same as before' : `${Math.abs(change)}% ${change > 0 ? 'more' : 'less'} than before`}</em>}
+      {note && <small>{note}</small>}
     </div>
   );
 }
 
-export default function Dashboard({ setActiveAdminTab }) {
-  const { orders, products, leads, layout, userRole } = useContext(AppContext);
+export default function Dashboard({ onOpen }) {
+  const { orders, products, leads, layout, userRole, storeSettings, productsLoaded } = useContext(AppContext);
   const today = istDate();
   const [preset, setPreset] = useState('7days');
   const [customStart, setCustomStart] = useState(addDays(today, -6));
@@ -45,21 +45,35 @@ export default function Dashboard({ setActiveAdminTab }) {
 
   const sales = sold.reduce((sum, o) => sum + saleAmount(o), 0);
   const highest = Math.max(1, ...chart.map(b => b.sales));
+  const before = useMemo(() => { const r = previousRange(range); return r ? ordersBetween(orders, r) : []; }, [orders, range]);
+  const salesBefore = before.reduce((sum, o) => sum + saleAmount(o), 0);
+  const best = useMemo(() => bestSellers(orders, range), [orders, range]);
+  const hour = Number(istStamp().slice(11, 13));
+
   // Work to do now, whatever dates are chosen above
-  const toSend = orders.filter(o => o.status === 'pending').length;
-  const lowStock = products.filter(p => p.stock <= (p.lowStockThreshold || 5)).length;
+  const onSale = useMemo(() => products.filter(inTab(PRODUCT_TABS, 'active')), [products]);
+  const toSend = orders.filter(inTab(ORDER_TABS, 'tosend')).length;
+  const toCollect = orders.filter(inTab(ORDER_TABS, 'unpaid'));
+  const lowStock = onSale.filter(isLowStock).length;
+  const soldOut = onSale.filter(isSoldOut).length;
+  const noPhoto = onSale.filter(hasNoPhoto).length;
   const newLeads = leads.filter(l => (l.status || 'new') === 'new').length;
+  const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
 
   const tasks = [
-    seesOrders && toSend > 0 && [`${toSend} ${toSend === 1 ? 'order' : 'orders'} to send`, 'orders'],
-    seesOrders && newLeads > 0 && [`${newLeads} ${newLeads === 1 ? 'person is' : 'people are'} waiting for a call back`, 'leads'],
-    seesProducts && lowStock > 0 && [`${lowStock} products are low in stock`, 'products']
+    seesOrders && toSend > 0 && [many(toSend, 'order to send', 'orders to send'), 'orders', { tab: 'tosend' }],
+    seesOrders && newLeads > 0 && [many(newLeads, 'person is waiting for a call back', 'people are waiting for a call back'), 'leads'],
+    seesOrders && toCollect.length > 0 && [`${many(toCollect.length, 'order', 'orders')} not paid yet, ${rupees(toCollect.reduce((sum, o) => sum + (Number(o.total) || 0), 0))} to collect`, 'orders', { tab: 'unpaid' }],
+    seesProducts && soldOut > 0 && [many(soldOut, 'product is sold out', 'products are sold out'), 'inventory', { tab: 'soldout' }],
+    seesProducts && lowStock > 0 && [many(lowStock, 'product is low in stock', 'products are low in stock'), 'inventory', { tab: 'low' }],
+    seesProducts && productsLoaded && noPhoto > 0 && [many(noPhoto, 'product has no photo', 'products have no photo'), 'products', { tab: 'nophoto' }],
+    canOpen('settings', userRole) && storeSettings?.gstNumber === SAMPLE_GST && ['The GST number is still a sample. Enter your own before sending invoices.', 'settings']
   ].filter(Boolean);
 
   return (
     <div className="animate-fade-in">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.75rem', flexWrap: 'wrap', gap: '1rem' }}>
-        <h1 style={{ fontSize: '1.75rem', fontWeight: '800', margin: 0 }}>Home</h1>
+        <h1 className="admin-greeting">{hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'}</h1>
         {seesOrders && (
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
             {preset === 'custom' && (
@@ -75,26 +89,29 @@ export default function Dashboard({ setActiveAdminTab }) {
         )}
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1.25rem', marginBottom: '2rem' }}>
-        {seesOrders && shown('showRevenue') && <StatCard icon={IndianRupee} label="Sales" value={rupees(sales)} note="After discounts and refunds" />}
-        {seesOrders && shown('showTotalOrders') && <StatCard icon={ShoppingBag} label="Orders" value={sold.length} />}
-        {seesOrders && shown('showConversionRate') && <StatCard icon={Receipt} label="Average order" value={sold.length ? rupees(sales / sold.length) : '–'} />}
+      <div className="admin-stats">
+        {seesOrders && shown('showRevenue') && <StatCard icon={IndianRupee} label="Sales" value={rupees(sales)} change={percentChange(sales, salesBefore)} note="After discounts and refunds" />}
+        {seesOrders && shown('showTotalOrders') && <StatCard icon={ShoppingBag} label="Orders" value={sold.length} change={percentChange(sold.length, before.length)} />}
+        {seesOrders && shown('showConversionRate') && <StatCard icon={Receipt} label="Average order" value={sold.length ? rupees(sales / sold.length) : '–'} change={sold.length && before.length ? percentChange(sales / sold.length, salesBefore / before.length) : null} />}
         {seesOrders && shown('showFulfillment') && <StatCard icon={Inbox} label="Orders to send" value={toSend} note="All dates" />}
-        {seesProducts && shown('showTotalProducts') && <StatCard icon={ShoppingBag} label="Products" value={products.length} />}
-        {seesProducts && shown('showLowStock') && <StatCard icon={ShieldAlert} label="Low in stock" value={lowStock} />}
+        {seesProducts && !seesOrders && shown('showTotalProducts') && <StatCard icon={ShoppingBag} label="Products on the website" value={onSale.length} />}
+        {seesProducts && !seesOrders && shown('showLowStock') && <StatCard icon={ShieldAlert} label="Low in stock" value={lowStock} />}
       </div>
 
+      {(seesOrders || seesProducts) && (
+        <div className="admin-shortcuts">
+          {seesOrders && <button type="button" className="btn btn-outline btn-sm" onClick={() => onOpen('orders', { customer: null })}><Plus size={15} aria-hidden="true" /> New phone order</button>}
+          {seesProducts && <button type="button" className="btn btn-outline btn-sm" onClick={() => onOpen('products', { add: true })}><Plus size={15} aria-hidden="true" /> New product</button>}
+          {seesProducts && <button type="button" className="btn btn-outline btn-sm" onClick={() => onOpen('inventory')}><Boxes size={15} aria-hidden="true" /> Update stock</button>}
+        </div>
+      )}
+
       {shown('showTaskCenter') && (
-        <div className="card" style={{ marginBottom: '2rem' }}>
-          <h2 style={{ fontSize: '1.1rem', fontWeight: '800', marginBottom: '1rem' }}>To do</h2>
+        <div className="card admin-tasks">
+          <h2>To do</h2>
           {tasks.length === 0
-            ? <p style={{ color: 'hsl(var(--text-muted))', fontSize: '0.875rem' }}>Nothing is waiting for you.</p>
-            : tasks.map(([text, tab]) => (
-              <div key={tab} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', padding: '0.5rem 0', fontSize: '0.875rem' }}>
-                <span>{text}</span>
-                <button type="button" className="btn btn-outline btn-sm" onClick={() => setActiveAdminTab(tab)}>Open</button>
-              </div>
-            ))}
+            ? <p className="muted">Nothing is waiting for you.</p>
+            : tasks.map(([text, ...to]) => <button key={text} type="button" onClick={() => onOpen(...to)}><span>{text}</span><ChevronRight size={16} aria-hidden="true" /></button>)}
         </div>
       )}
 
@@ -119,34 +136,26 @@ export default function Dashboard({ setActiveAdminTab }) {
         </div>
       )}
 
-      {seesOrders && shown('showRecentTransactions') && (
-        <div className="card">
-          <h2 style={{ fontSize: '1.1rem', fontWeight: '800', marginBottom: '1rem' }}>Latest orders</h2>
-          {recent.length === 0
-            ? <p style={{ color: 'hsl(var(--text-muted))', fontSize: '0.875rem' }}>No orders in these dates.</p>
-            : (
-              <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem', textAlign: 'left' }}>
-                  <thead>
-                    <tr style={{ borderBottom: '2px solid hsl(var(--border))' }}>
-                      <th style={{ padding: '0.5rem' }}>Order</th><th>Customer</th><th>Date</th><th>Total</th><th>Payment</th><th><span className="sr-only">Open</span></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {recent.map(o => (
-                      <tr key={o.id} style={{ borderBottom: '1px solid hsl(var(--border))' }}>
-                        <td style={{ padding: '0.75rem 0.5rem', fontWeight: '700' }}>{o.id}</td>
-                        <td>{o.customerName}</td>
-                        <td>{orderDay(o)}</td>
-                        <td>₹{Number(o.total || 0).toLocaleString('en-IN')}</td>
-                        <td>{paymentLabel(o)}</td>
-                        <td><button type="button" className="btn btn-ghost btn-sm" onClick={() => setActiveAdminTab('orders')}>Orders <ArrowUpRight size={14} aria-hidden="true" /></button></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+      {seesOrders && (
+        <div className="admin-two">
+          {shown('showRecentTransactions') && (
+            <div className="card">
+              <h2>Latest orders</h2>
+              {recent.length === 0 ? <p className="muted">No orders in these dates.</p> : recent.map(o => (
+                <button key={o.id} type="button" className="admin-row-button" onClick={() => onOpen('orders', { orderId: o.id })}>
+                  <span><strong>{o.customerName || o.id}</strong><small>{o.id} · {orderDay(o)} · {paymentLabel(o)}</small></span><b>{rupees(Number(o.total) || 0)}</b>
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="card">
+            <h2>Best sellers</h2>
+            {best.length === 0 ? <p className="muted">Nothing sold in these dates.</p> : best.map(b => (
+              <button key={b.id || b.title} type="button" className="admin-row-button" disabled={!seesProducts || !products.some(p => p.id === b.id)} onClick={() => onOpen('products', { productId: b.id })}>
+                <span><strong>{b.title}</strong><small>{b.qty} sold</small></span><b>{rupees(b.sales)}</b>
+              </button>
+            ))}
+          </div>
         </div>
       )}
     </div>

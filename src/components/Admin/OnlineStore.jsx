@@ -484,7 +484,7 @@ export default function OnlineStore({ setActiveAdminTab }) {
   );
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - 80px)', margin: '-1.5rem', backgroundColor: '#f8fafc' }} className="animate-fade-in">
+    <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100% + 3rem)', margin: '-1.5rem', backgroundColor: '#f8fafc' }} className="animate-fade-in">
       
       {/* Top Customizer Header */}
       <div style={{ 

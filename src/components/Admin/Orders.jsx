@@ -7,17 +7,31 @@ import { callFunction } from '../../config/firebase';
 import { escapeHtml as esc, invoiceTax, productTax } from '../../tax';
 import OrderWhatsAppPanel from './OrderWhatsAppPanel';
 import { isPickup, paymentLabel } from '../../orders';
-import { Search, Check, Ban, ChevronRight, FileSpreadsheet, Plus, X, ArrowLeft, Edit, Tag, Trash2, ShoppingBag, Printer } from 'lucide-react';
+import { canBecome, inTab, ORDER_TABS, orderMatches, PAGE_SIZE, productMatches, tabCounts } from '../../adminLists';
+import { isInCollection, storeCollections } from '../../collections';
+import { orderDay } from '../../sales';
+import { addDays, istDate } from '../../time';
+import { BulkBar, PageHead, Pager, SearchField, Tabs, Tick, TickAll } from './ListTools';
+import { Search, Check, Ban, FileSpreadsheet, Plus, X, ArrowLeft, Edit, Tag, Trash2, ShoppingBag, Printer } from 'lucide-react';
 
 const METHOD_NAMES = { razorpay: 'online', cod: 'cash', upi: 'UPI', bank: 'bank transfer' };
 const STATUS_NAMES = { pending: 'To send', shipped: 'Shipped', fulfilled: 'Delivered', delivered: 'Delivered', awaiting_payment: 'Awaiting payment', cancelled: 'Cancelled' };
 const PICKUP_NAMES = { pending: 'To prepare', shipped: 'Ready to collect', fulfilled: 'Collected', delivered: 'Collected' };
 const statusName = (o) => (isPickup(o) && PICKUP_NAMES[o.status]) || STATUS_NAMES[o.status] || o.status;
 
+const dayName = (day) => {
+  if (day === istDate()) return 'Today';
+  if (day === addDays(istDate(), -1)) return 'Yesterday';
+  return day ? new Date(`${day}T00:00:00Z`).toLocaleDateString('en-IN', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }) : '';
+};
+const itemCount = (order) => {
+  const n = (order.items || []).reduce((sum, i) => sum + (Number(i.qty) || 1), 0);
+  return `${n} ${n === 1 ? 'item' : 'items'}`;
+};
 const lineOf = (item) => item.line || item.id;
 
-export default function Orders({ startWith, onStarted }) {
-  const { orders, products, customers, createOrder, updateOrderStatus, markOrderPaid, recordManualRefund, exportToCSV, showConfirm, showToast, storeSettings } = useContext(AppContext);
+export default function Orders({ startWith }) {
+  const { orders, products, customers, createOrder, updateOrderStatus, markOrderPaid, recordManualRefund, exportToCSV, showConfirm, showToast, storeSettings, layout } = useContext(AppContext);
   const [isRefunding, setIsRefunding] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
   const [isSavingOrder, setIsSavingOrder] = useState(false);
@@ -26,8 +40,11 @@ export default function Orders({ startWith, onStarted }) {
   const [isCreatingOrderPage, setIsCreatingOrderPage] = useState(false);
 
   // Table View Filter States
-  const [selectedOrderId, setSelectedOrderId] = useState('');
-  const [filterStatus, setFilterStatus] = useState('All'); // All | pending | fulfilled | shipped
+  const [selectedOrderId, setSelectedOrderId] = useState(startWith?.orderId || '');
+  const [tab, setTab] = useState(startWith?.tab || 'all');
+  const [page, setPage] = useState(0);
+  const [chosen, setChosen] = useState(() => new Set());
+  const [isChanging, setIsChanging] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [refundAmount, setRefundAmount] = useState('');
 
@@ -74,18 +91,24 @@ export default function Orders({ startWith, onStarted }) {
   const selectedOrder = orders.find(o => o.id === selectedOrderId);
   const panel = useShowPanel(selectedOrder?.id);
 
-  // Filtered Orders for Table List
-  const filteredOrders = orders.filter(o => {
-    if (filterStatus !== 'All' && (o.status === 'delivered' ? 'fulfilled' : o.status) !== filterStatus) return false;
-    if (searchQuery.trim().length > 0) {
-      const q = searchQuery.toLowerCase();
-      const matchId = o.id.toLowerCase().includes(q);
-      const matchCustomer = String(o.customerName || '').toLowerCase().includes(q);
-      const matchPhone = String(o.customerPhone || '').includes(q);
-      if (!matchId && !matchCustomer && !matchPhone) return false;
-    }
-    return true;
-  });
+  const shownOrders = orders.filter(o => inTab(ORDER_TABS, tab)(o) && orderMatches(o, searchQuery));
+  const pageOrders = shownOrders.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+  const chosenOrders = orders.filter(o => chosen.has(o.id));
+  const show = (change) => { change(); setPage(0); setChosen(new Set()); };
+
+  // Several orders at once: only those that can move to this status are changed
+  const setStatusOfChosen = (status, words) => {
+    const list = chosenOrders.filter(o => canBecome(o, status));
+    if (!list.length) return showToast(`None of the selected orders can be marked as ${words}.`, 'info');
+    showConfirm(`Mark as ${words}`, `Mark ${list.length} ${list.length === 1 ? 'order' : 'orders'} as ${words}?${list.length < chosenOrders.length ? ` The other ${chosenOrders.length - list.length} selected can't be changed to this.` : ''}`, async () => {
+      setIsChanging(true);
+      const saved = await Promise.all(list.map(o => updateOrderStatus(o.id, status)));
+      setIsChanging(false);
+      const done = saved.filter(Boolean).length;
+      if (done) showToast(`${done} ${done === 1 ? 'order' : 'orders'} marked as ${words}.`);
+      setChosen(new Set(list.filter((_, i) => !saved[i]).map(o => o.id)));
+    }, `Mark as ${words}`);
+  };
 
   // Calculate Draft Order Financials
   const draftSubtotal = draftItems.reduce((sum, item) => sum + (item.price * item.qty), 0);
@@ -180,10 +203,9 @@ export default function Orders({ startWith, onStarted }) {
 
   // Opened from the customer list with "New phone order"
   useEffect(() => {
-    if (!startWith) return;
+    if (!startWith || !('customer' in startWith)) return;
     setIsCreatingOrderPage(true);
     if (startWith.customer) chooseCustomer(startWith.customer);
-    onStarted();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -482,10 +504,10 @@ export default function Orders({ startWith, onStarted }) {
   // RENDER SHOPIFY "CREATE ORDER" PAGE VIEW
   // -------------------------------------------------------------
   if (isCreatingOrderPage) {
+    const pickerCollections = storeCollections(layout);
     const filteredProductsForPicker = products.filter(p => {
-      if (productCategoryFilter !== 'All' && p.category !== productCategoryFilter) return false;
-      if (!productSearchQuery.trim()) return true;
-      return p.title.toLowerCase().includes(productSearchQuery.toLowerCase()) || String(p.sku || '').toLowerCase().includes(productSearchQuery.toLowerCase()) || String(p.category || '').toLowerCase().includes(productSearchQuery.toLowerCase());
+      const collection = pickerCollections.find(c => c.slug === productCategoryFilter);
+      return (!collection || isInCollection(p, collection)) && productMatches(p, productSearchQuery);
     });
 
     const filteredCustomersForSearch = (customers || []).filter(c => {
@@ -880,24 +902,11 @@ export default function Orders({ startWith, onStarted }) {
                     onChange={(e) => setProductCategoryFilter(e.target.value)}
                     style={{ width: '160px', fontSize: '0.85rem' }}
                   >
-                    <option value="All">Search by All</option>
-                    <option value="Mobility Aid">Mobility Aid</option>
-                    <option value="Hospital Beds">Hospital Beds</option>
-                    <option value="Respiratory Care">Respiratory Care</option>
-                    <option value="Orthopedic Braces">Orthopedic Braces</option>
+                    <option value="All">All collections</option>
+                    {pickerCollections.map(c => <option key={c.slug} value={c.slug}>{c.name}</option>)}
                   </select>
                 </div>
 
-                <div style={{ display: 'flex', gap: '0.5rem' }}>
-                  <button 
-                    type="button" 
-                    className="btn btn-ghost btn-sm" 
-                    onClick={() => { setProductSearchQuery(''); setProductCategoryFilter('All'); }}
-                    style={{ fontSize: '0.75rem', color: '#64748b', padding: '2px 8px', border: '1px solid #e2e8f0' }}
-                  >
-                    Add filter +
-                  </button>
-                </div>
               </div>
 
               {/* Table Body */}
@@ -972,7 +981,7 @@ export default function Orders({ startWith, onStarted }) {
               {/* Modal Footer */}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '1rem 1.5rem', borderTop: '1px solid #e2e8f0', backgroundColor: '#fafafa' }}>
                 <span style={{ fontSize: '0.8rem', color: '#64748b', backgroundColor: '#f1f5f9', padding: '4px 10px', borderRadius: '12px', fontWeight: '600' }}>
-                  {selectedProductIdsInModal.length} / {products.length} variants selected
+                  {selectedProductIdsInModal.length} selected
                 </span>
 
                 <div style={{ display: 'flex', gap: '0.75rem' }}>
@@ -1076,139 +1085,41 @@ export default function Orders({ startWith, onStarted }) {
   return (
     <div className="animate-fade-in">
       
-      {/* Top Header Bar with "+ Create order" button on Top Right */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem', flexWrap: 'wrap', gap: '1rem' }}>
-        <div>
-          <h1 style={{ fontSize: '1.75rem', fontWeight: '800', color: '#1e293b', margin: 0 }}>Order Management</h1>
-          <p style={{ color: 'hsl(var(--text-muted))', fontSize: '0.875rem', margin: '4px 0 0' }}>Track outright purchases, fulfillment logs, manual draft orders, and print shipping labels.</p>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-          <button 
-            className="btn btn-primary" 
-            onClick={() => setIsCreatingOrderPage(true)} 
-            style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontWeight: '700', padding: '0.65rem 1.25rem' }}
-          >
-            <Plus size={18} /> Create Order
-          </button>
-          <button className="btn btn-outline" onClick={() => exportToCSV('orders_export', orders)} style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-            <FileSpreadsheet size={16} /> Export CSV
-          </button>
-        </div>
-      </div>
+      <PageHead title="Orders" text="Click an order to send it, print its label or message the customer.">
+        <button className="btn btn-outline" onClick={() => exportToCSV('orders_export', chosenOrders.length ? chosenOrders : shownOrders)}><FileSpreadsheet size={16} /> {chosenOrders.length ? 'Export selected' : 'Export CSV'}</button>
+        <button className="btn btn-primary" onClick={() => setIsCreatingOrderPage(true)}><Plus size={18} /> Create Order</button>
+      </PageHead>
 
       <div className={`admin-split ${selectedOrder ? 'has-side' : ''}`} style={{ '--side': '420px' }}>
         
         {/* Left Side: Order Listing Grid */}
-        <div className="card" style={{ padding: '1.25rem' }}>
-          
-          {/* Filters Row */}
-          <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', marginBottom: '1.5rem', alignItems: 'center' }}>
-            <div style={{ flex: 1, minWidth: '200px', position: 'relative' }}>
-              <input
-                type="text"
-                className="form-input"
-                placeholder="Search by Order ID, name, or phone..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                style={{ paddingLeft: '2.25rem' }}
-              />
-              <Search size={16} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: 'hsl(var(--text-muted))' }} />
-            </div>
-
-            <select className="form-input" style={{ width: '180px' }} value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
-              <option value="All">All Statuses</option>
-              <option value="pending">Pending</option>
-              <option value="shipped">Shipped</option>
-              <option value="fulfilled">Delivered</option>
-              <option value="awaiting_payment">Awaiting payment</option>
-              <option value="cancelled">Cancelled</option>
-            </select>
-          </div>
-
-          {/* Grid list table */}
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem' }}>
-              <thead>
-                <tr style={{ borderBottom: '2px solid hsl(var(--border))', textAlign: 'left' }}>
-                  <th style={{ padding: '0.75rem', fontWeight: '700' }}>Order ID</th>
-                  <th style={{ padding: '0.75rem', fontWeight: '700' }}>Customer</th>
-                  <th style={{ padding: '0.75rem', fontWeight: '700' }}>Date</th>
-                  <th style={{ padding: '0.75rem', fontWeight: '700' }}>Type</th>
-                  <th style={{ padding: '0.75rem', fontWeight: '700' }}>Total</th>
-                  <th style={{ padding: '0.75rem', fontWeight: '700' }}>Payment</th>
-                  <th style={{ padding: '0.75rem', fontWeight: '700' }}>Status</th>
-                  <th style={{ padding: '0.75rem', textAlign: 'right', fontWeight: '700' }}>Action</th>
-                </tr>
-              </thead>
+        <div className="card admin-list">
+          <Tabs tabs={tabCounts(ORDER_TABS, orders)} value={tab} label="Order lists" onChange={(id) => show(() => setTab(id))} />
+          <div className="admin-filters"><SearchField value={searchQuery} onChange={(v) => show(() => setSearchQuery(v))} placeholder="Search by order number, name, phone or product" /></div>
+          <BulkBar count={chosenOrders.length} onClear={() => setChosen(new Set())}>
+            <button type="button" className="btn btn-outline btn-sm" disabled={isChanging} onClick={() => setStatusOfChosen('shipped', 'shipped')}>Mark as shipped</button>
+            <button type="button" className="btn btn-outline btn-sm" disabled={isChanging} onClick={() => setStatusOfChosen('fulfilled', 'delivered')}>Mark as delivered</button>
+          </BulkBar>
+          <div className="admin-table-wrap">
+            <table className="admin-table">
+              <thead><tr><th className="tick"><TickAll ids={pageOrders.map(o => o.id)} chosen={chosen} onChange={setChosen} /></th><th>Order</th><th>Customer</th><th>Items</th><th className="num">Total</th><th>Payment</th><th>Status</th></tr></thead>
               <tbody>
-                {filteredOrders.length === 0 ? (
-                  <tr>
-                    <td colSpan="8" style={{ padding: '2rem', textAlign: 'center', color: 'hsl(var(--text-muted))' }}>No orders found matching filters.</td>
+                {pageOrders.map(order => (
+                  <tr key={order.id} className={`open${selectedOrderId === order.id ? ' chosen' : ''}${order.status === 'pending' ? ' waiting' : ''}`} onClick={() => setSelectedOrderId(order.id)}>
+                    <td className="tick"><Tick id={order.id} name={`order ${order.id}`} chosen={chosen} onChange={setChosen} /></td>
+                    <td><button type="button" className="admin-link">{order.id}</button><small>{dayName(orderDay(order))}</small></td>
+                    <td><strong>{order.customerName}</strong><small>{order.customerPhone}</small></td>
+                    <td>{itemCount(order)}<small>{order.orderType === 'rental' ? 'Rental' : isPickup(order) ? 'Store pickup' : 'Delivery'}</small></td>
+                    <td className="num"><strong>₹{Number(order.total || 0).toLocaleString('en-IN')}</strong></td>
+                    <td><span className={`dot ${order.paymentStatus === 'paid' ? 'good' : order.status === 'cancelled' || ['failed', 'expired', 'refunded', 'partially_refunded'].includes(order.paymentStatus) ? 'off' : 'wait'}`}>{paymentLabel(order)}</span><small>{METHOD_NAMES[order.paymentMethod] || order.paymentMethod}</small></td>
+                    <td><span className={`badge ${{ fulfilled: 'badge-success', delivered: 'badge-success', shipped: 'badge-primary', cancelled: 'badge-danger' }[order.status] || 'badge-warning'}`}>{statusName(order)}</span></td>
                   </tr>
-                ) : (
-                  filteredOrders.map(order => (
-                    <tr 
-                      key={order.id} 
-                      style={{ 
-                        borderBottom: '1px solid hsl(var(--border))', 
-                        backgroundColor: selectedOrderId === order.id ? 'hsl(var(--secondary))' : 'transparent',
-                        cursor: 'pointer'
-                      }}
-                      onClick={() => setSelectedOrderId(order.id)}
-                    >
-                      <td style={{ padding: '0.75rem', fontWeight: '700', color: 'hsl(var(--primary))' }}>{order.id}</td>
-                      <td style={{ padding: '0.75rem' }}>
-                        <div><strong>{order.customerName}</strong></div>
-                        <div style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))' }}>{order.customerPhone}</div>
-                      </td>
-                      <td style={{ padding: '0.75rem', color: 'hsl(var(--text-muted))' }}>{order.date}</td>
-                      <td style={{ padding: '0.75rem' }}>
-                        <span style={{
-                          fontSize: '0.7rem',
-                          padding: '2px 8px',
-                          borderRadius: '12px',
-                          fontWeight: '700',
-                          backgroundColor: order.orderType === 'rental' ? 'hsl(var(--accent) / 0.15)' : 'hsl(var(--secondary))',
-                          color: order.orderType === 'rental' ? 'hsl(var(--accent-foreground))' : 'hsl(var(--primary))'
-                        }}>
-                          {order.orderType === 'rental' ? 'Rental' : 'Buy'}
-                        </span>
-                      </td>
-                      <td style={{ padding: '0.75rem', fontWeight: '700' }}>₹{Number(order.total || 0).toLocaleString('en-IN')}</td>
-                      <td style={{ padding: '0.75rem' }}>
-                        <span style={{
-                          fontSize: '0.75rem',
-                          fontWeight: '600',
-                          color: order.paymentStatus === 'paid' ? 'hsl(var(--success))' : 'hsl(var(--warning))'
-                        }}>
-                          {paymentLabel(order)} ({METHOD_NAMES[order.paymentMethod] || order.paymentMethod})
-                        </span>
-                      </td>
-                      <td style={{ padding: '0.75rem' }}>
-                        <span className={`badge ${
-                          order.status === 'fulfilled' ? 'badge-success' :
-                          order.status === 'shipped' ? 'badge-accent' :
-                          order.status === 'delivered' ? 'badge-primary' : 'badge-warning'
-                        }`}>
-                          {statusName(order)}
-                        </span>
-                      </td>
-                      <td style={{ padding: '0.75rem', textAlign: 'right' }}>
-                        <button 
-                          className="btn btn-ghost btn-sm" 
-                          onClick={(e) => { e.stopPropagation(); setSelectedOrderId(order.id); }}
-                          style={{ padding: '4px 8px' }}
-                        >
-                          <ChevronRight size={16} />
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                )}
+                ))}
+                {!pageOrders.length && <tr><td colSpan="7" className="admin-none">{orders.length ? 'No orders found here.' : 'Orders will show here as soon as someone buys.'}</td></tr>}
               </tbody>
             </table>
           </div>
-
+          <Pager page={page} total={shownOrders.length} onPage={(n) => { setPage(n); setChosen(new Set()); }} />
         </div>
 
         {/* Right Side Drawer: Detailed Fulfillment / Label Print */}
@@ -1241,7 +1152,7 @@ export default function Orders({ startWith, onStarted }) {
                 {selectedOrder.items.map((item, index) => (
                   <div key={index} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid hsl(var(--border))', paddingBottom: '0.4rem' }}>
                     <div>
-                      <div style={{ fontWeight: '600' }}>{item.title}</div>
+                      <div style={{ fontWeight: '600' }}>{item.title}{item.variant ? ` (${item.variant})` : ''}</div>
                       <div style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))' }}>Qty: {item.qty} × ₹{item.price}</div>
                     </div>
                     <div style={{ fontWeight: '700' }}>₹{(item.price * item.qty).toLocaleString('en-IN')}</div>
@@ -1259,11 +1170,11 @@ export default function Orders({ startWith, onStarted }) {
             {/* Quick Actions */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginBottom: '1.25rem' }}>
               {!isPickup(selectedOrder) && <button className="btn btn-primary btn-sm" onClick={() => handlePrintGstLabel(selectedOrder)} style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}>
-                <Printer size={14} /> Print GST Courier Shipping Label
+                <Printer size={14} /> Print shipping label
               </button>}
 
               <button className="btn btn-outline btn-sm" onClick={() => handlePrintB2bTaxInvoice(selectedOrder)} style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', fontWeight: '700' }}>
-                <FileSpreadsheet size={14} /> Print 1-Click B2B Tax Invoice
+                <FileSpreadsheet size={14} /> Print tax invoice
               </button>
 
               {selectedOrder.paymentStatus === 'pending' && selectedOrder.status !== 'cancelled' && (

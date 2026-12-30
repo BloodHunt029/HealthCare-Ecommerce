@@ -3,22 +3,26 @@ import { AppContext } from '../../context/AppContext';
 import { useShowPanel } from './useShowPanel';
 import { customerIndex } from '../../customers';
 import { mobileNumber } from '../../cart';
-import { UserPlus, Search, PhoneCall, Download } from 'lucide-react';
+import { customerMatches, PAGE_SIZE } from '../../adminLists';
+import { PageHead, Pager, SearchField } from './ListTools';
+import { UserPlus, PhoneCall, Download } from 'lucide-react';
 
 const EMPTY = { name: '', phone: '', email: '', location: '', tags: '' };
 
-export default function Customers({ onNewOrder }) {
-  const { customers, saveCustomer, showToast, exportToCSV } = useContext(AppContext);
+export default function Customers({ startWith, onOpen }) {
+  const onNewOrder = (customer) => onOpen('orders', { customer });
+  const { customers, orders, saveCustomer, showToast, exportToCSV } = useContext(AppContext);
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCustomerId, setSelectedCustomerId] = useState('');
+  const [page, setPage] = useState(0);
+  const [selectedCustomerId, setSelectedCustomerId] = useState(startWith?.customerId || '');
   const [isAdding, setIsAdding] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [form, setForm] = useState(EMPTY);
 
   const selectedCustomer = customers.find(c => c.id === selectedCustomerId);
   const panel = useShowPanel(selectedCustomer?.id);
-  const q = searchQuery.trim().toLowerCase();
-  const filteredCustomers = customers.filter(c => [c.name, c.email, c.phone].some(v => v.toLowerCase().includes(q)));
+  const filteredCustomers = customers.filter(c => customerMatches(c, searchQuery));
+  const theirOrders = selectedCustomer ? orders.filter(o => customerIndex([selectedCustomer], { phone: o.customerPhone, email: o.customerEmail }) === 0) : [];
 
   const handleSave = async (e) => {
     e.preventDefault();
@@ -38,91 +42,36 @@ export default function Customers({ onNewOrder }) {
   return (
     <div className="animate-fade-in">
       
-      {/* Title */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem', flexWrap: 'wrap', gap: '1rem' }}>
-        <div>
-          <h1 style={{ fontSize: '1.75rem', fontWeight: '800' }}>Customers</h1>
-          <p style={{ color: 'hsl(var(--text-muted))', fontSize: '0.875rem' }}>Everyone who has ordered, and people you add yourself.</p>
-        </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem' }}>
-          <button className="btn btn-outline" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }} onClick={() => exportToCSV('customers_list', customers)}>
-            <Download size={16} /> Export CSV
-          </button>
-          <button className="btn btn-outline" onClick={() => setIsAdding(true)}>
-            <UserPlus size={16} /> Add customer
-          </button>
-          <button className="btn btn-primary" onClick={() => onNewOrder(null)}>
-            <PhoneCall size={16} /> New phone order
-          </button>
-        </div>
-      </div>
+      <PageHead title="Customers" text="Everyone who has ordered, and people you add yourself.">
+        <button className="btn btn-outline" onClick={() => exportToCSV('customers_list', customers)}><Download size={16} /> Export CSV</button>
+        <button className="btn btn-outline" onClick={() => setIsAdding(true)}><UserPlus size={16} /> Add customer</button>
+        <button className="btn btn-primary" onClick={() => onNewOrder(null)}><PhoneCall size={16} /> New phone order</button>
+      </PageHead>
 
       <div className={`admin-split ${selectedCustomer || isAdding ? 'has-side' : ''}`} style={{ '--side': '400px' }}>
         
         {/* Left Side Customer list grid */}
-        <div className="card" style={{ padding: '1.25rem' }}>
-          
-          <div className="form-group" style={{ maxWidth: '400px' }}>
-            <div style={{ position: 'relative' }}>
-              <input
-                type="text"
-                className="form-input"
-                placeholder="Search by name, email, phone..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                style={{ paddingLeft: '2.25rem' }}
-              />
-              <Search size={16} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: 'hsl(var(--text-muted))' }} />
-            </div>
-          </div>
-
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem', textAlign: 'left' }}>
-              <thead>
-                <tr style={{ borderBottom: '2px solid hsl(var(--border))', color: 'hsl(var(--text-muted))' }}>
-                  <th style={{ padding: '0.5rem' }}>Name</th>
-                  <th>Contact</th>
-                  <th>City</th>
-                  <th>Orders</th>
-                  <th>Total spent</th>
-                  <th>Tags</th>
-                  <th>Action</th>
-                </tr>
-              </thead>
+        <div className="card admin-list">
+          <div className="admin-filters"><SearchField value={searchQuery} onChange={(v) => { setSearchQuery(v); setPage(0); }} placeholder="Search by name, phone, email or city" /></div>
+          <div className="admin-table-wrap">
+            <table className="admin-table">
+              <thead><tr><th>Name</th><th>Contact</th><th>City</th><th className="num">Orders</th><th className="num">Total spent</th><th>Tags</th></tr></thead>
               <tbody>
-                {filteredCustomers.map(c => (
-                  <tr 
-                    key={c.id} 
-                    style={{ 
-                      borderBottom: '1px solid hsl(var(--border))',
-                      cursor: 'pointer',
-                      backgroundColor: selectedCustomerId === c.id ? 'hsl(var(--secondary) / 0.3)' : 'transparent'
-                    }}
-                    onClick={() => { setSelectedCustomerId(c.id); setIsAdding(false); }}
-                  >
-                    <td style={{ padding: '0.75rem 0.5rem', fontWeight: '700' }}>{c.name}</td>
-                    <td>
-                      <div>{c.email}</div>
-                      <div style={{ color: 'hsl(var(--text-muted))', fontSize: '0.75rem' }}>{c.phone}</div>
-                    </td>
+                {filteredCustomers.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map(c => (
+                  <tr key={c.id} className={`open${selectedCustomerId === c.id ? ' chosen' : ''}`} onClick={() => { setSelectedCustomerId(c.id); setIsAdding(false); }}>
+                    <td><button type="button" className="admin-link">{c.name || 'No name'}</button></td>
+                    <td>{c.phone}{c.email && <small>{c.email}</small>}</td>
                     <td>{c.location}</td>
-                    <td style={{ fontWeight: '600' }}>{c.ordersCount}</td>
-                    <td style={{ fontWeight: '700' }}>₹{c.totalSpent.toLocaleString('en-IN')}</td>
-                    <td>
-                      <div style={{ display: 'flex', gap: '0.25rem', flexWrap: 'wrap' }}>
-                        {c.tags.map((t, idx) => (
-                          <span key={idx} className="badge badge-primary" style={{ fontSize: '0.65rem' }}>{t}</span>
-                        ))}
-                      </div>
-                    </td>
-                    <td>
-                      <button className="btn btn-outline" style={{ padding: '0.25rem 0.5rem', fontSize: '0.75rem' }}>Inspect</button>
-                    </td>
+                    <td className="num">{c.ordersCount}</td>
+                    <td className="num">₹{c.totalSpent.toLocaleString('en-IN')}</td>
+                    <td><div className="admin-tags">{c.tags.map((t, idx) => <span key={idx} className="badge badge-primary">{t}</span>)}</div></td>
                   </tr>
                 ))}
+                {!filteredCustomers.length && <tr><td colSpan="6" className="admin-none">No customers found.</td></tr>}
               </tbody>
             </table>
           </div>
+          <Pager page={page} total={filteredCustomers.length} onPage={setPage} />
         </div>
 
         {/* Right Side manual creation OR customer inspect panel */}
@@ -152,7 +101,7 @@ export default function Customers({ onNewOrder }) {
         {selectedCustomer && !isAdding && (
           <aside ref={panel} className="card animate-fade-in" style={{ padding: '1.25rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', borderBottom: '1px solid hsl(var(--border))', paddingBottom: '0.75rem' }}>
-              <h3 style={{ fontSize: '1rem', fontWeight: '800' }}>Inspect Customer Profile</h3>
+              <h3 style={{ fontSize: '1rem', fontWeight: '800' }}>Customer</h3>
               <button className="btn btn-ghost" style={{ padding: '4px' }} onClick={() => setSelectedCustomerId('')}>Close</button>
             </div>
 
@@ -162,7 +111,6 @@ export default function Customers({ onNewOrder }) {
               </div>
               <div>
                 <h4 style={{ fontWeight: '800', fontSize: '1.1rem' }}>{selectedCustomer.name}</h4>
-                <span style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))' }}>Client ID: {selectedCustomer.id}</span>
               </div>
             </div>
 
@@ -176,8 +124,15 @@ export default function Customers({ onNewOrder }) {
             </div>
             <button type="button" className="btn btn-primary btn-sm" style={{ marginBottom: '1.25rem' }} onClick={() => onNewOrder(selectedCustomer)}><PhoneCall size={14} aria-hidden="true" /> New order for this customer</button>
 
+            {theirOrders.length > 0 && <div style={{ marginBottom: '1rem' }}>
+              <h4 style={{ fontSize: '0.85rem', marginBottom: '0.25rem' }}>Their orders</h4>
+              {theirOrders.slice(0, 10).map(o => (
+                <button key={o.id} type="button" className="admin-row-button" onClick={() => onOpen('orders', { orderId: o.id })}><span><strong>{o.id}</strong><small>{o.date}</small></span><b>₹{Number(o.total || 0).toLocaleString('en-IN')}</b></button>
+              ))}
+            </div>}
+
             <div style={{ borderTop: '1px solid hsl(var(--border))', paddingTop: '1rem' }}>
-              <div style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))', fontWeight: '700', marginBottom: '0.5rem' }}>SEGMENTATION LABELS</div>
+              <div style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))', fontWeight: '700', marginBottom: '0.5rem' }}>Tags</div>
               <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
                 {selectedCustomer.tags.map((t, i) => (
                   <span key={i} className="badge badge-primary">{t}</span>

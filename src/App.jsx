@@ -18,13 +18,16 @@ import { parsePath, pathFor, findProductBySlug, findCategoryBySlug, LEGAL_PAGES 
 
 // Admin pages load on demand, so shoppers never download them
 import RoleAccessWrapper from './components/Admin/RoleAccessWrapper';
-import { SCREEN_ROLES, canOpen } from './adminAccess';
+import { SCREEN_ROLES } from './adminAccess';
+import { adminPath, adminScreen, unsaved } from './adminRoutes';
 
-import { ShieldCheck, LayoutDashboard, ShoppingBag, FolderHeart, Users, TicketPercent, Award, BookOpen, Settings, LogOut, Eye, Monitor, Smartphone, ExternalLink, LayoutGrid, PhoneCall } from 'lucide-react';
+import { Eye, Monitor, Smartphone, ExternalLink } from 'lucide-react';
 
 const Dashboard = lazy(() => import('./components/Admin/Dashboard'));
 const Orders = lazy(() => import('./components/Admin/Orders'));
 const Products = lazy(() => import('./components/Admin/Products'));
+const Inventory = lazy(() => import('./components/Admin/Inventory'));
+const AdminFrame = lazy(() => import('./components/Admin/AdminFrame'));
 const Customers = lazy(() => import('./components/Admin/Customers'));
 const OnlineStore = lazy(() => import('./components/Admin/OnlineStore'));
 const Leads = lazy(() => import('./components/Admin/Leads'));
@@ -39,7 +42,7 @@ const AdminLoading = () => (
 );
 
 function AppContent() {
-  const { layout, storeSettings, userRole, orders, leads, storeProducts: products, catalogSettled, authUser, authLoading, staffRecordLoading, isStaff, signOutStaff } = useContext(AppContext);
+  const { layout, storeSettings, userRole, showConfirm, storeProducts: products, catalogSettled, authUser, authLoading, staffRecordLoading, isStaff, signOutStaff } = useContext(AppContext);
   
   // Live Storefront Preview Modal State
   const [showLivePreviewModal, setShowLivePreviewModal] = useState(false);
@@ -57,16 +60,35 @@ function AppContent() {
     setViewModeState(mode);
     // Entering the admin pushes /admin; returning to the store is written by the URL sync effect below
     if (mode === 'admin' && typeof window !== 'undefined' && !window.location.pathname.toLowerCase().startsWith('/admin')) {
-      window.history.pushState(null, '', '/admin');
+      window.history.pushState(null, '', adminPath(admin.screen));
     }
   };
+
+  // Which admin screen is open, and what it starts with (e.g. { orderId }). `visit` makes a list screen start again.
+  const [admin, setAdmin] = useState(() => ({ screen: adminScreen(window.location.pathname), start: null, visit: 0 }));
+  const activeAdminTab = admin.screen;
+  const showAdmin = (screen, start = null, { addToHistory = true } = {}) => {
+    unsaved.current = false;
+    setAdmin(now => ({ screen, start, visit: now.visit + (start || ['orders', 'products', 'customers'].includes(screen) ? 1 : 0) }));
+    if (addToHistory && window.location.pathname !== adminPath(screen)) window.history.pushState(null, '', adminPath(screen));
+  };
+  const askFirst = (action) => (unsaved.current
+    ? showConfirm('Leave without saving?', 'What you changed on this page has not been saved.', () => { unsaved.current = false; action(); }, 'Leave', 'Stay')
+    : action());
+  const openAdmin = (screen, start) => askFirst(() => showAdmin(screen, start));
+
+  React.useEffect(() => {
+    const warn = (e) => { if (unsaved.current) e.preventDefault(); };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, []);
 
   // Admin access comes from Firebase Auth + an approved healthcare_staff record (enforced by firestore.rules)
   const isCheckingStaff = authLoading || (authUser?.emailVerified && staffRecordLoading);
 
   const handleAdminSignOut = () => {
     signOutStaff();
-    setActiveAdminTab('dashboard');
+    showAdmin('dashboard');
   };
 
   // ---------- Storefront URL routing (see src/routing.js) ----------
@@ -81,7 +103,6 @@ function AppContent() {
   const [pendingCollectionSlug, setPendingCollectionSlug] = useState(initialRoute.collectionSlug || null);
   const [currentCategory, setCurrentCategory] = useState('All');
   const navModeRef = React.useRef('replace'); // 'replace' for URL-driven changes, 'push' for clicks
-  const [activeAdminTab, setActiveAdminTab] = useState('dashboard'); // dashboard | orders | products | customers | marketing | discounts | storefront | roles
   
   const [selectedProductId, setSelectedProductId] = useState(null);
 
@@ -141,6 +162,10 @@ function AppContent() {
     const handlePopState = () => {
       if (window.location.pathname.toLowerCase().startsWith('/admin')) {
         setViewModeState('admin');
+        const screen = adminScreen(window.location.pathname);
+        if (screen === admin.screen) return;
+        if (unsaved.current) window.history.pushState(null, '', adminPath(admin.screen)); // stay here until they decide
+        askFirst(() => showAdmin(screen));
         return;
       }
       setViewModeState('storefront');
@@ -208,7 +233,6 @@ function AppContent() {
     }
   }, [viewMode, activeTab, selectedProductId, currentCategory, trackOrderId, legalPage, products, layout, pendingProductSlug, pendingCollectionSlug]);
   const [isCartOpen, setIsCartOpen] = useState(false);
-  const [newOrder, setNewOrder] = useState(null); // { customer }: open Orders on a new order
 
   // Listen for openLivePreviewModal event from anywhere in Admin
   React.useEffect(() => {
@@ -418,110 +442,29 @@ function AppContent() {
           </>
         ) : (
           <>
-            {/* Admin Mode Top Header */}
-            <div className="system-banner admin-banner" style={{ backgroundColor: '#1e293b', borderBottom: '1px solid #475569' }}>
-              <div className="mode-indicator">
-                <span style={{ display: 'inline-block', backgroundColor: 'hsl(var(--primary))', color: 'white', borderRadius: '4px', padding: '2px 4px', fontWeight: 'bold', fontSize: '0.7rem' }}>ADMIN</span>
-                <span>{layout?.logoText || storeSettings?.storeName || 'Health Care'} Control Panel</span>
-              </div>
-              <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
-                <span style={{ color: '#cbd5e1', fontSize: '0.78rem' }}>
-                  Signed in: <strong style={{ color: '#60a5fa' }}>{authUser?.email}</strong> ({userRole})
-                </span>
-                <button 
-                  className="btn btn-outline" 
-                  style={{ 
-                    padding: '0.2rem 0.65rem', 
-                    fontSize: '0.75rem', 
-                    borderRadius: '4px', 
-                    backgroundColor: '#2563eb', 
-                    color: '#ffffff', 
-                    borderColor: '#1d4ed8', 
-                    display: 'flex', 
-                    alignItems: 'center', 
-                    gap: '0.35rem',
-                    fontWeight: '700'
-                  }}
-                  onClick={() => setShowLivePreviewModal(true)}
-                  title="Open real-time interactive preview of the storefront"
-                >
-                  <Eye size={14} /> Live Store Preview
-                </button>
-                <button 
-                  className="btn btn-secondary" 
-                  style={{ padding: '0.2rem 0.65rem', fontSize: '0.75rem', borderRadius: '4px', display: 'flex', alignItems: 'center', gap: '0.25rem' }}
-                  onClick={handleAdminSignOut}
-                  title="Sign out of Admin Session"
-                >
-                  <LogOut size={12} /> Sign Out
-                </button>
-                <button 
-                  className="btn btn-primary" 
-                  style={{ padding: '0.2rem 0.6rem', fontSize: '0.75rem', borderRadius: '4px' }}
-                  onClick={() => setViewMode('storefront')}
-                >
-                  ← Return to Storefront
-                </button>
-              </div>
-            </div>
-
-          <div className="admin-layout">
-            {/* Sidebar */}
-            <aside className="admin-sidebar animate-fade-in">
-              <div style={{ padding: '0 0.5rem 1rem', borderBottom: '1px solid hsl(var(--border))', marginBottom: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                <ShieldCheck size={20} style={{ color: 'hsl(var(--primary))' }} />
-                <span style={{ fontWeight: '800', fontSize: '1rem' }}>{layout?.logoText || storeSettings?.storeName || 'Health Care'} Admin Suite</span>
-              </div>
-
-              {[
-                { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
-                { id: 'orders', label: 'Orders', icon: ShoppingBag, count: orders.length },
-                { id: 'leads', label: 'Callbacks', icon: PhoneCall, count: leads.filter(l => (l.status || 'new') === 'new').length },
-                { id: 'customers', label: 'Customers', icon: Users },
-                { id: 'products', label: 'Products', icon: FolderHeart },
-                { id: 'collections', label: 'Collections', icon: LayoutGrid },
-                { id: 'discounts', label: 'Discounts', icon: TicketPercent },
-                { id: 'content', label: 'Content', icon: BookOpen },
-                { id: 'storefront', label: 'Online Store', icon: Award },
-                { id: 'settings', label: 'Settings', icon: Settings }
-              ].filter(screen => canOpen(screen.id, userRole)).map(({ id, label, icon: Icon, count }) => (
-                <button
-                  key={id}
-                  className={`admin-sidebar-link ${activeAdminTab === id ? 'active' : ''}`}
-                  aria-current={activeAdminTab === id ? 'page' : undefined}
-                  onClick={() => setActiveAdminTab(id)}
-                >
-                  <Icon size={18} aria-hidden="true" />
-                  <span>{label}</span>
-                  {count > 0 && <span style={{ marginLeft: 'auto', backgroundColor: '#cbd5e1', color: '#1e293b', fontSize: '0.7rem', padding: '2px 6px', borderRadius: '10px', fontWeight: '700' }}>{count}</span>}
-                </button>
-              ))}
-            </aside>
-
-            {/* Inner Content Grid */}
-            <main className="admin-content">
-              <Suspense fallback={<AdminLoading />}>
-                  {activeAdminTab === 'dashboard' && <Dashboard setActiveAdminTab={setActiveAdminTab} />}
-                  
-                  {activeAdminTab !== 'dashboard' && (
+            <Suspense fallback={<AdminLoading />}>
+              <AdminFrame screen={activeAdminTab} onOpen={openAdmin} onPreview={() => setShowLivePreviewModal(true)} onStore={() => askFirst(() => setViewMode('storefront'))} onSignOut={() => askFirst(handleAdminSignOut)}>
+                <Suspense fallback={<AdminLoading />}>
+                  {activeAdminTab === 'dashboard' ? <Dashboard onOpen={openAdmin} /> : (
                     <RoleAccessWrapper allowedRoles={SCREEN_ROLES[activeAdminTab] || []} currentRole={userRole}>
-                      {activeAdminTab === 'orders' && <Orders startWith={newOrder} onStarted={() => setNewOrder(null)} />}
+                      {activeAdminTab === 'orders' && <Orders key={admin.visit} startWith={admin.start} />}
                       {activeAdminTab === 'leads' && <Leads />}
-                      {activeAdminTab === 'customers' && <Customers onNewOrder={(customer) => { setNewOrder({ customer }); setActiveAdminTab('orders'); }} />}
-                      {activeAdminTab === 'products' && <Products />}
+                      {activeAdminTab === 'customers' && <Customers key={admin.visit} startWith={admin.start} onOpen={openAdmin} />}
+                      {activeAdminTab === 'products' && <Products key={admin.visit} startWith={admin.start} />}
+                      {activeAdminTab === 'inventory' && <Inventory key={admin.visit} startWith={admin.start} onOpen={openAdmin} />}
                       {activeAdminTab === 'collections' && <CollectionsManager />}
                       {activeAdminTab === 'discounts' && <Discounts />}
-                      {activeAdminTab === 'content' && <ContentCMS setActiveAdminTab={setActiveAdminTab} />}
-                      {activeAdminTab === 'storefront' && <OnlineStore setActiveAdminTab={setActiveAdminTab} />}
+                      {activeAdminTab === 'content' && <ContentCMS setActiveAdminTab={openAdmin} />}
+                      {activeAdminTab === 'storefront' && <OnlineStore setActiveAdminTab={openAdmin} />}
                       {activeAdminTab === 'settings' && <StoreSettings />}
                     </RoleAccessWrapper>
                   )}
-              </Suspense>
-            </main>
-          </div>
-        </>
-      )
-    )}
+                </Suspense>
+              </AdminFrame>
+            </Suspense>
+          </>
+        )
+      )}
 
       {/* ================= LIVE STOREFRONT PREVIEW MODAL ================= */}
       {showLivePreviewModal && (

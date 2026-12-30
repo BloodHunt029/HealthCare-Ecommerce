@@ -1,17 +1,24 @@
-import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useState } from 'react';
 import { collectionProblem, isInCollection, slugify, storeCollections } from '../../collections';
 import { changedFields } from '../../storeSettings';
 import { readImage } from './readImage';
 import { AppContext } from '../../context/AppContext';
 import { canBackorder, hasOptions } from '../../cart';
+import { isPublished } from '../../catalog';
 import ProductOptions, { optionsProblem } from './ProductOptions';
 import { productsFromCsv } from '../../productCsv';
-import { Plus, Edit2, Trash2, Search, Eye, Save, ArrowLeft, Upload, Download, FileText, CheckCircle, Settings, Image, Code } from 'lucide-react';
+import { inTab, PAGE_SIZE, productMatches, PRODUCT_SORTS, PRODUCT_TABS, isLowStock, isSoldOut, tabCounts } from '../../adminLists';
+import { unsaved } from '../../adminRoutes';
+import { productSlug } from '../../routing';
+import { BulkBar, PageHead, Pager, SearchField, Tabs, Tick, TickAll } from './ListTools';
+import DescriptionEditor from './DescriptionEditor';
+import ProductPhoto from '../Storefront/ProductPhoto';
+import { Plus, Edit2, Trash2, Eye, ArrowLeft, Upload, Download, FileText, CheckCircle, ChevronUp, ChevronDown, ChevronLeft, Star, X } from 'lucide-react';
 
 const plainText = (html) => String(html || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 
-export default function Products() {
-  const { products, addProduct, updateProduct, deleteProduct, importProducts, updateStockFromImport, productCosts, storeSettings, layout, updateLayout, showConfirm, showToast } = useContext(AppContext);
+export default function Products({ startWith }) {
+  const { products, addProduct, updateProduct, updateProducts, deleteProduct, importProducts, updateStockFromImport, productCosts, storeSettings, layout, updateLayout, showConfirm, showToast } = useContext(AppContext);
   
   // Navigation & list filters
   const [selectedProductId, setSelectedProductId] = useState('');
@@ -19,6 +26,10 @@ export default function Products() {
   const [saving, setSaving] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
+  const [tab, setTab] = useState(startWith?.tab || 'all');
+  const [sort, setSort] = useState('none');
+  const [page, setPage] = useState(0);
+  const [chosen, setChosen] = useState(() => new Set());
 
   // The same collections the website shows. A product's category can name one of them.
   const collections = storeCollections(layout);
@@ -236,11 +247,30 @@ export default function Products() {
     });
 
   // What the form held when the product was opened: only fields changed since then are saved
-  const openedWith = useRef(null);
+  const [opened, setOpened] = useState(null); // { id, values }
   useEffect(() => {
-    openedWith.current = selectedProductId ? formValues() : null;
+    setOpened(selectedProductId ? { id: selectedProductId, values: formValues() } : null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedProductId]);
+  const isDirty = isAddingNew ? !!(title || description || images.length)
+    : !!selectedProductId && opened?.id === selectedProductId && Object.keys(changedFields(opened.values, formValues())).length > 0;
+  useEffect(() => {
+    unsaved.current = isDirty;
+    return () => { unsaved.current = false; };
+  }, [isDirty]);
+  const askFirst = (action) => (isDirty
+    ? showConfirm('Leave without saving?', 'What you changed on this product has not been saved.', action, 'Leave', 'Stay')
+    : action());
+  const closeEditor = () => { setSelectedProductId(''); setIsAddingNew(false); };
+
+  // Opened from another screen: { productId } or { add: true }
+  const [toOpen, setToOpen] = useState(startWith?.productId || '');
+  useEffect(() => { if (startWith?.add) handleStartAdd(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const product = toOpen && products.find(p => p.id === toOpen);
+    if (product) { setToOpen(''); handleStartEdit(product); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [toOpen, products]);
 
   const handleSaveProduct = async (e) => {
     if (e) e.preventDefault();
@@ -255,7 +285,7 @@ export default function Products() {
     if (isAddingNew) {
       saved = await addProduct(values);
     } else {
-      const changes = changedFields(openedWith.current, values);
+      const changes = changedFields(opened?.id === selectedProductId ? opened.values : null, values);
       if ('category' in changes) {
         const placed = withCategory({ ...selectedProduct, category });
         if (placed.notInCollections !== selectedProduct.notInCollections) changes.notInCollections = placed.notInCollections;
@@ -264,8 +294,8 @@ export default function Products() {
     }
     setSaving(false);
     if (!saved) return; // the reason has been shown; the form keeps what was typed
-    setIsAddingNew(false);
-    setSelectedProductId('');
+    if (isAddingNew) closeEditor();
+    else setOpened({ id: selectedProductId, values });
     showToast(status === 'Active' ? 'Product saved. The website now shows it.' : `Product saved as ${status}, so the website does not show it.`);
   };
 
@@ -342,10 +372,10 @@ export default function Products() {
   };
 
   // Export active catalog to Shopify CSV template
-  const handleExportProductsCsv = () => {
+  const handleExportProductsCsv = (list) => {
     let csvStr = SHOPIFY_CSV_HEADERS.map(escapeCsvVal).join(',') + '\r\n';
 
-    products.forEach(p => {
+    list.forEach(p => {
       const row = new Array(SHOPIFY_CSV_HEADERS.length).fill('""');
       row[0] = escapeCsvVal(p.handle || p.title.toLowerCase().replace(/[^a-z0-9]+/g, '-'));
       row[1] = escapeCsvVal(p.title || '');
@@ -494,17 +524,39 @@ export default function Products() {
     setImportStatusMsg('');
   };
 
-  const filteredProducts = products.filter(p => {
-    if (categoryFilter !== 'All' && !namesById.get(p.id)?.includes(categoryFilter)) return false;
-    if (searchQuery.trim().length > 0) {
-      const q = searchQuery.toLowerCase();
-      const matchTitle = p.title.toLowerCase().includes(q);
-      const matchBrand = p.brand?.toLowerCase().includes(q);
-      const matchSku = p.sku?.toLowerCase().includes(q);
-      const matchBarcode = p.barcode?.toLowerCase().includes(q);
-      if (!matchTitle && !matchBrand && !matchSku && !matchBarcode) return false;
-    }
-    return true;
+  const filteredProducts = useMemo(() => {
+    const list = products.filter(p => inTab(PRODUCT_TABS, tab)(p) && (categoryFilter === 'All' || namesById.get(p.id)?.includes(categoryFilter)) && productMatches(p, searchQuery));
+    const order = PRODUCT_SORTS[sort][1];
+    return order ? [...list].sort(order) : list;
+  }, [products, tab, categoryFilter, namesById, searchQuery, sort]);
+  const pageProducts = filteredProducts.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+  const chosenProducts = products.filter(p => chosen.has(p.id));
+  const show = (change) => { change(); setPage(0); setChosen(new Set()); };
+  const position = filteredProducts.findIndex(p => p.id === selectedProductId);
+  const neighbour = (step) => (position >= 0 ? filteredProducts[position + step] : null);
+
+  // Several products at once
+  const changeChosen = (title, message, button, changeOf, done) => showConfirm(title, message, async () => {
+    if (!await updateProducts(chosenProducts.map(p => ({ ...changeOf(p), id: p.id })))) return;
+    setChosen(new Set());
+    showToast(done);
+  }, button);
+  const some = `${chosenProducts.length} ${chosenProducts.length === 1 ? 'product' : 'products'}`;
+  const setStatusOfChosen = (next) => changeChosen(next === 'Active' ? 'Show on the website' : 'Hide from the website',
+    next === 'Active' ? `Show ${some} on the website? Products without a price stay hidden.` : `Hide ${some} from the website? You can show them again at any time.`,
+    next === 'Active' ? 'Show' : 'Hide', () => ({ status: next }), `${some} ${next === 'Active' ? 'shown on' : 'hidden from'} the website.`);
+  const moveChosen = (slug) => {
+    const collection = collections.find(c => c.slug === slug);
+    if (!collection) return;
+    changeChosen('Move to a collection', `Make "${collection.name}" the main collection of ${some}?`, 'Move', p => {
+      const placed = withCategory({ ...p, category: categoryValue(collection) });
+      return { category: placed.category, ...(placed.notInCollections !== p.notInCollections ? { notInCollections: placed.notInCollections } : {}) };
+    }, `${some} moved to "${collection.name}".`);
+  };
+  const movePhoto = (from, to) => setImages(list => {
+    const next = [...list];
+    next.splice(to, 0, next.splice(from, 1)[0]);
+    return next;
   });
 
   return (
@@ -513,184 +565,106 @@ export default function Products() {
       {!(selectedProductId || isAddingNew) ? (
         /* ================= INVENTORY LIST VIEW ================= */
         <>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem', flexWrap: 'wrap', gap: '1rem' }}>
-            <div>
-              <h1 style={{ fontSize: '1.75rem', fontWeight: '800', color: '#1e293b' }}>Products</h1>
-              <p style={{ color: 'hsl(var(--text-muted))', fontSize: '0.85rem' }}>Manage catalog items, barcodes, CSV import/export, and specifications.</p>
-            </div>
-            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
-              <button 
-                className="btn btn-outline" 
-                onClick={handleDownloadSampleCsv} 
-                title="Download Shopify sample CSV template"
-                style={{ fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}
-              >
-                <Download size={14} /> Sample CSV
-              </button>
-              <button 
-                className="btn btn-outline" 
-                onClick={handleExportProductsCsv}
-                title="Export catalog products to CSV"
-                style={{ fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}
-              >
-                <Upload size={14} style={{ transform: 'rotate(180deg)' }} /> Export CSV
-              </button>
-              <button 
-                className="btn btn-outline" 
-                onClick={() => setIsImportModalOpen(true)}
-                title="Import products from CSV template"
-                style={{ fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}
-              >
-                <Upload size={14} /> Import CSV
-              </button>
-              <button className="btn btn-primary" onClick={handleStartAdd} style={{ fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                <Plus size={16} /> Add Product
-              </button>
-            </div>
-          </div>
+          <PageHead title="Products" text="Click a product to change it. Tick several to change them together.">
+            <button className="btn btn-ghost" onClick={handleDownloadSampleCsv} title="An empty file in the right format"><Download size={14} /> Sample CSV</button>
+            <button className="btn btn-outline" onClick={() => handleExportProductsCsv(products)}><Download size={14} /> Export CSV</button>
+            <button className="btn btn-outline" onClick={() => setIsImportModalOpen(true)}><Upload size={14} /> Import CSV</button>
+            <button className="btn btn-primary" onClick={handleStartAdd}><Plus size={16} /> Add Product</button>
+          </PageHead>
 
-          <div className="card" style={{ padding: '1.25rem' }}>
-            <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', marginBottom: '1.5rem' }}>
-              <div style={{ flex: 1, minWidth: '200px', position: 'relative' }}>
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="Search products by title, brand, SKU, or barcode..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  style={{ paddingLeft: '2.25rem' }}
-                />
-                <Search size={16} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: 'hsl(var(--text-muted))' }} />
-              </div>
-              <select className="form-input" style={{ width: '200px' }} value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
+          <div className="card admin-list">
+            <Tabs tabs={tabCounts(PRODUCT_TABS, products)} value={tab} label="Product lists" onChange={(id) => show(() => setTab(id))} />
+            <div className="admin-filters">
+              <SearchField value={searchQuery} onChange={(v) => show(() => setSearchQuery(v))} placeholder="Search products by name, brand, SKU or barcode" />
+              <select className="form-input" aria-label="Collection" value={categoryFilter} onChange={(e) => show(() => setCategoryFilter(e.target.value))}>
                 <option value="All">All collections</option>
                 {collections.map(c => <option key={c.slug} value={c.name}>{c.name}</option>)}
               </select>
+              <select className="form-input" aria-label="Sort" value={sort} onChange={(e) => show(() => setSort(e.target.value))}>
+                {Object.entries(PRODUCT_SORTS).map(([key, [name]]) => <option key={key} value={key}>{name}</option>)}
+              </select>
             </div>
+            <BulkBar count={chosenProducts.length} onClear={() => setChosen(new Set())}>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => setStatusOfChosen('Active')}>Show on website</button>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => setStatusOfChosen('Draft')}>Hide</button>
+              <select className="form-input" aria-label="Move selected to a collection" value="" onChange={(e) => moveChosen(e.target.value)}>
+                <option value="">Move to collection…</option>
+                {collections.map(c => <option key={c.slug} value={c.slug}>{c.name}</option>)}
+              </select>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => handleExportProductsCsv(chosenProducts)}>Export selected</button>
+            </BulkBar>
 
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
-                <thead>
-                  <tr style={{ borderBottom: '2px solid hsl(var(--border))', paddingBottom: '0.5rem', color: 'hsl(var(--text-muted))' }}>
-                    <th style={{ padding: '0.75rem 0.5rem' }}>Product Title</th>
-                    <th>Status</th>
-                    <th>SKU & Barcode</th>
-                    <th>Category & Type</th>
-                    <th>Stock / Backorder</th>
-                    <th>Price</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
+            <div className="admin-table-wrap">
+              <table className="admin-table">
+                <thead><tr><th className="tick"><TickAll ids={pageProducts.map(p => p.id)} chosen={chosen} onChange={setChosen} /></th><th>Product</th><th>Status</th><th>Stock</th><th className="num">Price</th><th>Collection</th><th><span className="sr-only">Actions</span></th></tr></thead>
                 <tbody>
-                  {filteredProducts.map(p => (
-                    <tr key={p.id} style={{ borderBottom: '1px solid hsl(var(--border))', transition: 'all 0.15s' }}>
-                      <td style={{ padding: '0.75rem 0.5rem', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                        <img src={p.image || undefined} alt={p.title} style={{ width: '40px', height: '40px', objectFit: 'contain', border: '1px solid hsl(var(--border))', borderRadius: '4px', backgroundColor: 'white' }} />
-                        <div>
-                          <strong style={{ display: 'block', color: 'hsl(var(--text-main))' }}>{p.title}</strong>
-                          <span style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))' }}>Brand: {p.brand}</span>
-                        </div>
-                      </td>
-                      <td>
-                        <span style={{
-                          fontSize: '0.75rem',
-                          fontWeight: '700',
-                          padding: '3px 10px',
-                          borderRadius: '12px',
-                          display: 'inline-block',
-                          backgroundColor: (p.status || 'Active') === 'Active' ? '#dcfce7' : ((p.status || 'Active') === 'Draft' ? '#f1f5f9' : '#fee2e2'),
-                          color: (p.status || 'Active') === 'Active' ? '#15803d' : ((p.status || 'Active') === 'Draft' ? '#475569' : '#b91c1c'),
-                          border: (p.status || 'Active') === 'Active' ? '1px solid #bbf7d0' : ((p.status || 'Active') === 'Draft' ? '1px solid #cbd5e1' : '1px solid #fca5a5')
-                        }}>
-                          {p.status || 'Active'}
-                        </span>
-                      </td>
-                      <td>
-                        <div style={{ fontSize: '0.75rem' }}>
-                          <span style={{ fontWeight: '600', color: '#475569', backgroundColor: '#f1f5f9', padding: '2px 6px', borderRadius: '4px' }}>
-                            {p.sku || `AC${p.id}`}
-                          </span>
-                        </div>
-                        {p.barcode && (
-                          <div style={{ fontSize: '0.7rem', color: '#64748b', marginTop: '2px' }}>
-                            Code: {p.barcode}
-                          </div>
-                        )}
-                      </td>
-                      <td>
-                        <div style={{ fontSize: '0.8rem' }}>{namesById.get(p.id)?.join(', ') || 'No collection'}</div>
-                        <span style={{ fontSize: '0.7rem', color: '#64748b' }}>Type: {p.productType || 'None'}</span>
-                      </td>
-                      <td>
-                        <span style={{ 
-                          fontWeight: '700', 
-                          color: p.stock <= p.lowStockThreshold 
-                            ? (canBackorder(p) ? 'hsl(var(--primary))' : 'hsl(var(--destructive))') 
-                            : 'hsl(var(--success))'
-                        }}>
-                          {p.stock} units
-                          {canBackorder(p) && <span style={{ display: 'block', fontSize: '0.7rem', color: '#2563eb' }}>[Backorders Allowed]</span>}
-                        </span>
-                      </td>
-                      <td>
-                        <strong style={{ color: 'hsl(var(--text-main))' }}>₹{Number(p.price || 0).toLocaleString('en-IN')}</strong>
-                      </td>
-                      <td>
-                        <div style={{ display: 'flex', gap: '0.25rem' }}>
-                          <button className="btn btn-outline" style={{ padding: '0.25rem 0.5rem', color: 'hsl(var(--primary))' }} onClick={() => handleStartEdit(p)} title="Edit details">
-                            <Edit2 size={14} /> Edit
-                          </button>
-                          <button className="btn btn-ghost" style={{ padding: '0.25rem', color: 'hsl(var(--destructive))' }} onClick={() => showConfirm ? showConfirm('Delete Product Listing', `Are you sure you want to delete "${p.title}"? This action cannot be undone.`, () => deleteProduct(p.id)) : deleteProduct(p.id)} title="Remove listing">
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
+                  {pageProducts.map(p => (
+                    <tr key={p.id} className="open" onClick={() => handleStartEdit(p)}>
+                      <td className="tick"><Tick id={p.id} name={p.title} chosen={chosen} onChange={setChosen} /></td>
+                      <td><div className="admin-product"><ProductPhoto src={p.image} size={44} /><div><button type="button" className="admin-link">{p.title}</button><small>{[p.sku, p.brand].filter(Boolean).join(' · ')}</small></div></div></td>
+                      <td><span className={`badge ${(p.status || 'Active') === 'Active' ? 'badge-success' : 'badge-secondary'}`}>{{ Active: 'On website', Draft: 'Hidden', Archived: 'Archived' }[p.status || 'Active'] || p.status}</span></td>
+                      <td><span className={`dot ${isSoldOut(p) ? 'bad' : isLowStock(p) ? 'wait' : 'good'}`}>{isSoldOut(p) ? 'Sold out' : `${Number(p.stock) || 0} in stock`}</span>{hasOptions(p) && <small>{p.options.length} sizes{p.options.some(o => o.soldOut) && `, ${p.options.filter(o => o.soldOut).length} sold out`}</small>}{canBackorder(p) && <small>Sells when sold out</small>}</td>
+                      <td className="num"><strong>{hasOptions(p) && 'From '}₹{Number(p.price || 0).toLocaleString('en-IN')}</strong>{Number(p.mrp) > Number(p.price) && <small><s>₹{Number(p.mrp).toLocaleString('en-IN')}</s></small>}</td>
+                      <td>{namesById.get(p.id)?.join(', ') || 'None'}</td>
+                      <td className="admin-actions">
+                        <button type="button" onClick={(e) => { e.stopPropagation(); handleStartEdit(p); }} title="Edit details" aria-label={`Edit ${p.title}`}><Edit2 size={15} /></button>
+                        <button type="button" className="danger" onClick={(e) => { e.stopPropagation(); showConfirm('Delete product', `Delete "${p.title}"? It disappears from the website and this cannot be undone. To take it off the website for a while, hide it instead.`, () => deleteProduct(p.id), 'Delete'); }} title="Remove listing" aria-label={`Delete ${p.title}`}><Trash2 size={15} /></button>
                       </td>
                     </tr>
                   ))}
+                  {!pageProducts.length && <tr><td colSpan="7" className="admin-none">No products found here.</td></tr>}
                 </tbody>
               </table>
             </div>
+            <Pager page={page} total={filteredProducts.length} onPage={(n) => { setPage(n); setChosen(new Set()); }} />
           </div>
         </>
       ) : (
         /* ================= SHOPIFY-STYLE ADD / EDIT PRODUCT WORKSPACE ================= */
         <div className="animate-fade-in" style={{ maxWidth: '1100px', margin: '0 auto' }}>
           
-          {/* Top Bar Navigation */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', borderBottom: '1px solid #e2e8f0', paddingBottom: '1rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <button 
-                onClick={() => { setSelectedProductId(''); setIsAddingNew(false); }} 
-                style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#64748b', display: 'flex', alignItems: 'center' }}
-              >
-                <ArrowLeft size={18} />
-              </button>
-              <h1 style={{ fontSize: '1.25rem', fontWeight: '800', color: '#1e293b' }}>
-                {isAddingNew ? 'Add product' : `Edit product`}
-              </h1>
-            </div>
-            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-              <button 
-                type="button"
-                className="btn btn-outline" 
-                style={{ padding: '0.4rem 0.75rem', fontSize: '0.75rem', backgroundColor: '#3b82f6', color: 'white', borderColor: '#2563eb', display: 'flex', alignItems: 'center', gap: '0.35rem' }}
-                onClick={() => {
-                  window.dispatchEvent(new CustomEvent('openLivePreviewModal'));
-                }}
-              >
-                <Eye size={14} /> Live Store Preview
-              </button>
-              <button className="btn btn-outline" onClick={() => { setSelectedProductId(''); setIsAddingNew(false); }}>Discard</button>
-              <button className="btn btn-primary" onClick={handleSaveProduct} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
+          <div className="admin-editor-bar">
+            <button type="button" className="icon" aria-label="Back to products" onClick={() => askFirst(closeEditor)}><ArrowLeft size={18} /></button>
+            <h1>{isAddingNew ? 'Add product' : 'Edit product'}</h1>
+            {isDirty && <span className="admin-unsaved">Not saved yet</span>}
+            <div className="admin-head-actions">
+              {position >= 0 && <>
+                <button type="button" className="icon" aria-label="Previous product" title="Previous product" disabled={!neighbour(-1)} onClick={() => askFirst(() => handleStartEdit(neighbour(-1)))}><ChevronUp size={18} /></button>
+                <button type="button" className="icon" aria-label="Next product" title="Next product" disabled={!neighbour(1)} onClick={() => askFirst(() => handleStartEdit(neighbour(1)))}><ChevronDown size={18} /></button>
+              </>}
+              {selectedProduct && isPublished(selectedProduct) && <a className="btn btn-outline btn-sm" href={`/products/${encodeURIComponent(productSlug(selectedProduct))}`} target="_blank" rel="noopener noreferrer"><Eye size={14} aria-hidden="true" /> See on website</a>}
+              <button className="btn btn-outline btn-sm" onClick={() => askFirst(closeEditor)}>{isDirty ? 'Discard' : 'Close'}</button>
+              <button className="btn btn-primary btn-sm" onClick={handleSaveProduct} disabled={saving || (!isDirty && !isAddingNew)}>{saving ? 'Saving…' : 'Save'}</button>
             </div>
           </div>
 
           {/* Editor Grid layout */}
-          <div style={{ display: 'grid', gridTemplateColumns: '2.2fr 1fr', gap: '1.5rem', alignItems: 'start' }}>
+          <div className="admin-form-split editor">
             
             {/* LEFT COLUMN (WIDER CONTENT CARDS) */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
               
+              {/* Photos: the first one is shown in lists */}
+              <div className="card">
+                <div className="admin-photos">
+                  {images.map((url, i) => (
+                    <figure key={`${i}-${url.slice(-40)}`} className={i === 0 ? 'main' : ''}>
+                      <ProductPhoto src={url} size={96} />
+                      {i === 0 && <figcaption>Main</figcaption>}
+                      <div>
+                        {i > 0 && <button type="button" title="Move left" aria-label={`Move photo ${i + 1} left`} onClick={() => movePhoto(i, i - 1)}><ChevronLeft size={14} /></button>}
+                        {i > 0 && <button type="button" title="Make this the main photo" aria-label={`Make photo ${i + 1} the main photo`} onClick={() => movePhoto(i, 0)}><Star size={13} /></button>}
+                        <button type="button" title="Remove photo" aria-label={`Remove photo ${i + 1}`} onClick={() => setImages(prev => prev.filter((_, n) => n !== i))}><X size={14} /></button>
+                      </div>
+                    </figure>
+                  ))}
+                  <label className="admin-add-photo"><Upload size={20} aria-hidden="true" /> Add photos
+                    <input type="file" multiple accept="image/*,.jpg,.jpeg,.png,.webp" className="sr-only" onChange={handleJpgMediaUpload} />
+                  </label>
+                </div>
+                <button type="button" className="link-button" onClick={() => setShowImageModal(true)}>Choose from photos already in the shop</button>
+              </div>
+
               {/* Title & Description Card */}
               <div className="card" style={{ backgroundColor: 'white', padding: '1.5rem', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
                 <div className="form-group">
@@ -706,28 +680,18 @@ export default function Products() {
                 </div>
 
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label" style={{ fontWeight: '700', marginBottom: '0.5rem' }}>Description (Overview Paragraphs)</label>
-                  <textarea 
-                    className="form-input" 
-                    style={{ 
-                      minHeight: '100px', 
-                      fontFamily: 'inherit',
-                      lineHeight: '1.5'
-                    }} 
-                    placeholder="Copy & paste product overview paragraphs here..."
-                    value={description} 
-                    onChange={(e) => setDescription(e.target.value)}
-                  ></textarea>
+                  <label className="form-label" style={{ fontWeight: '700', marginBottom: '0.5rem' }}>Description</label>
+                  <DescriptionEditor key={selectedProductId || 'new'} label="Description" value={description} onChange={setDescription} />
                 </div>
               </div>
 
               {/* Specifications & Feature Points Copy-Paste Card */}
               <div className="card" style={{ backgroundColor: 'white', padding: '1.5rem', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
                 <label className="form-label" style={{ fontWeight: '700', marginBottom: '0.25rem' }}>
-                  Specifications & Features (Copy-Paste Points)
+                  Specifications
                 </label>
                 <p style={{ fontSize: '0.75rem', color: '#64748b', marginBottom: '0.75rem' }}>
-                  Easily copy and paste bullet points, feature lists, or key-value specifications line by line.
+                  One per line, for example “Weight capacity: 120 kg”. The website filters and the compare table read these lines.
                 </p>
                 <textarea 
                   className="form-input" 
@@ -736,99 +700,6 @@ export default function Products() {
                   value={specificationsText} 
                   onChange={(e) => setSpecificationsText(e.target.value)}
                 ></textarea>
-              </div>
-
-              {/* Media upload card (Supports Multiple Images) */}
-              <div className="card" style={{ backgroundColor: 'white', padding: '1.5rem', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-                  <label className="form-label" style={{ fontWeight: '700', marginBottom: 0 }}>
-                    Media Gallery ({images.length} image{images.length !== 1 && 's'})
-                  </label>
-                  <span style={{ fontSize: '0.75rem', color: '#64748b' }}>First image is the primary cover image</span>
-                </div>
-                
-                <div style={{ 
-                  border: '1.5px dashed #cbd5e1', 
-                  borderRadius: '8px', 
-                  padding: '1.5rem', 
-                  textAlign: 'center', 
-                  backgroundColor: '#f8fafc',
-                  position: 'relative'
-                }}>
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5rem' }}>
-                    <Upload size={24} style={{ color: '#94a3b8' }} />
-                    <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'center' }}>
-                      <label 
-                        style={{ color: '#2563eb', fontWeight: '700', fontSize: '0.8rem', cursor: 'pointer', border: '1px solid #cbd5e1', padding: '5px 14px', borderRadius: '4px', backgroundColor: '#ffffff' }}
-                      >
-                        Upload new images
-                        <input 
-                          type="file" 
-                          multiple 
-                          accept="image/*,.jpg,.jpeg,.png,.webp" 
-                          onChange={handleJpgMediaUpload} 
-                          style={{ display: 'none' }} 
-                        />
-                      </label>
-                      <button 
-                        type="button" 
-                        onClick={() => setShowImageModal(true)}
-                        style={{ border: '1px solid #cbd5e1', background: '#ffffff', color: '#2563eb', fontSize: '0.8rem', fontWeight: '700', cursor: 'pointer', padding: '5px 14px', borderRadius: '4px' }}
-                      >
-                        Select existing
-                      </button>
-                    </div>
-                    <span style={{ fontSize: '0.7rem', color: '#94a3b8' }}>Select multiple files to upload together</span>
-                  </div>
-                </div>
-
-                {/* Display All Uploaded/Selected Images */}
-                {images.length > 0 && (
-                  <div style={{ marginTop: '1.25rem', display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-                    {images.map((imgUrl, idx) => (
-                      <div 
-                        key={idx} 
-                        style={{ 
-                          position: 'relative', 
-                          width: '90px', 
-                          height: '90px', 
-                          border: idx === 0 ? '2px solid #2563eb' : '1px solid #cbd5e1', 
-                          borderRadius: '8px', 
-                          overflow: 'hidden',
-                          backgroundColor: '#ffffff',
-                          padding: '4px',
-                          boxShadow: '0 1px 3px rgba(0,0,0,0.05)'
-                        }}
-                      >
-                        <img src={imgUrl} alt={`Product asset ${idx + 1}`} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
-                        {idx === 0 && (
-                          <span style={{ position: 'absolute', bottom: 3, left: 3, backgroundColor: '#2563eb', color: 'white', fontSize: '9px', fontWeight: 'bold', padding: '1px 5px', borderRadius: '3px' }}>
-                            Primary
-                          </span>
-                        )}
-                        <button 
-                          type="button"
-                          onClick={() => setImages(prev => prev.filter((_, i) => i !== idx))} 
-                          style={{ 
-                            position: 'absolute', 
-                            top: 3, right: 3, 
-                            backgroundColor: 'rgba(15, 23, 42, 0.75)', 
-                            color: 'white', 
-                            border: 'none', 
-                            borderRadius: '50%', 
-                            width: '18px', height: '18px', 
-                            fontSize: '11px', 
-                            display: 'flex', alignItems: 'center', justifyContent: 'center', 
-                            cursor: 'pointer' 
-                          }}
-                          title="Remove image"
-                        >
-                          ✕
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
               </div>
 
               {/* Pricing & Offer details card */}
@@ -1005,7 +876,7 @@ export default function Products() {
                     {seoTitle || title || 'Product Title Preview'}
                   </h5>
                   <p style={{ color: '#4d5156', margin: '4px 0 0', fontSize: '12px', lineHeight: '1.4' }}>
-                    {seoDesc || (description ? description.substring(0, 140) : 'Write description to preview SERP search listing details.')}
+                    {seoDesc || (description ? plainText(description).substring(0, 140) : 'Write description to preview SERP search listing details.')}
                   </p>
                 </div>
 
@@ -1195,7 +1066,7 @@ export default function Products() {
                       transition: 'all 0.15s'
                     }}
                   >
-                    <img src={imgUrl} alt={`Product asset ${i + 1}`} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
+                    <img src={imgUrl} loading="lazy" alt={`Product asset ${i + 1}`} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
                     {isSelected && (
                       <div style={{ position: 'absolute', top: 3, right: 3, backgroundColor: '#2563eb', color: 'white', borderRadius: '50%', width: '18px', height: '18px', fontSize: '11px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                         ✓
