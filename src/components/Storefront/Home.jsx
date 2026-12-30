@@ -141,6 +141,7 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
           const items = availableFirst(productsInCollection(products, col.name, effectiveLayout));
           return { name: col.name, count: items.length, picture: collectionPicture(col, items) };
         }).filter(col => col.count > 0 || !productsLoaded);
+        if (productsLoaded && collectionsToDisplay.length === 0) return null; // all switched off in the admin
         const collectionsStyles = getSectionStyles('collections', 40, 1229);
 
         return (

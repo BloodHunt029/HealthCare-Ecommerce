@@ -7,6 +7,7 @@ import {
   collectionPicture, collectionProblem, departmentCollection, isInCollection, membershipChange, renameChange, renameInLayout, slugify, storeCollections
 } from '../../collections';
 import { readImage } from './readImage';
+import { PageHead } from './ListTools';
 
 const card = { backgroundColor: 'white', padding: '1.5rem', borderRadius: '8px', border: '1px solid #e2e8f0' };
 const small = { padding: '0.4rem 0.75rem', fontSize: '0.75rem' };
@@ -32,6 +33,8 @@ export default function CollectionsManager() {
     const items = availableFirst(productsInCollection(published, c.name, layout));
     return { ...c, count: items.length, picture: collectionPicture(c, items) };
   }), [layout, published]);
+  const onHome = overview.filter(c => !c.hideOnHome && c.count > 0);
+  const rows = onHome.filter(c => c.count >= 4).slice(0, 3).map(c => c.name); // same rule as the website
   const removed = DEPARTMENTS.filter(d => !collections.some(c => c.department === d.name));
 
   /** Saves the list the website shows. `extra`: other layout fields to save with it. */
@@ -48,6 +51,11 @@ export default function CollectionsManager() {
     list.splice(index + by, 0, list.splice(index, 1)[0]);
     saveList(list, `"${collections[index].name}" moved.`);
   };
+
+  const setOnHome = (collection, shown) => saveList(
+    collections.map(c => (c.slug === collection.slug ? { ...c, hideOnHome: !shown } : c)),
+    `"${collection.name}" is ${shown ? 'now shown on' : 'hidden from'} the home page.`
+  );
 
   const open = (collection) => {
     setListed(SHOWN_AT_ONCE);
@@ -110,13 +118,10 @@ export default function CollectionsManager() {
   if (!draft) {
     return (
       <div className="animate-fade-in">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem', gap: '1rem', flexWrap: 'wrap' }}>
-          <div>
-            <h1 style={{ fontSize: '1.75rem', fontWeight: '800', color: '#1e293b' }}>Collections</h1>
-            <p style={{ color: 'hsl(var(--text-muted))', fontSize: '0.875rem' }}>The website shows these collections in this order. The first three also get a row of products on the home page.</p>
-          </div>
+        <PageHead title="Collections" text="Switch on the ones you want on the home page. The others stay in the Shop menu and search. The arrows change the order.">
           <button type="button" className="btn btn-primary" onClick={startNew}><Plus size={16} /> Create collection</button>
-        </div>
+        </PageHead>
+        <p className="collections-summary"><strong>{onHome.length} of {overview.length} on the home page.</strong> {rows.length > 0 && `Rows of products there: ${rows.join(', ')}.`}</p>
 
         <div className="grid-auto">
           {overview.map((c, i) => (
@@ -125,14 +130,16 @@ export default function CollectionsManager() {
               <div style={{ flex: 1, minWidth: 0 }}>
                 <h3 style={{ fontSize: '0.95rem', fontWeight: '800', marginBottom: '0.25rem' }}>{c.name}</h3>
                 <div style={muted}>{c.count} product{c.count === 1 ? '' : 's'} on the website</div>
-                {c.count === 0 ? <div style={{ ...muted, color: '#b45309' }}>Not shown until it has products</div>
-                  : c.hideOnHome && <div style={muted}>Not on the home page</div>}
+                {c.count === 0 && <div style={{ ...muted, color: '#b45309' }}>Not shown until it has products</div>}
+                <label className="switch"><input type="checkbox" role="switch" aria-label={`Show ${c.name} on the home page`} checked={!c.hideOnHome} onChange={e => setOnHome(c, e.target.checked)} /> On home page</label>
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                <button type="button" className="btn btn-outline" style={{ padding: '0.2rem 0.4rem' }} disabled={saving || i === 0} onClick={() => move(i, -1)} aria-label={`Move ${c.name} earlier`}><ArrowUp size={14} /></button>
-                <button type="button" className="btn btn-outline" style={{ padding: '0.2rem 0.4rem' }} disabled={saving || i === overview.length - 1} onClick={() => move(i, 1)} aria-label={`Move ${c.name} later`}><ArrowDown size={14} /></button>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                <div className="move">
+                  <button type="button" className="btn btn-outline" style={{ padding: '0.2rem 0.4rem' }} disabled={saving || i === 0} onClick={() => move(i, -1)} aria-label={`Move ${c.name} earlier`}><ArrowUp size={14} /></button>  
+                  <button type="button" className="btn btn-outline" style={{ padding: '0.2rem 0.4rem' }} disabled={saving || i === overview.length - 1} onClick={() => move(i, 1)} aria-label={`Move ${c.name} later`}><ArrowDown size={14} /></button>  
+                </div>
+                <button type="button" className="btn btn-outline" style={small} onClick={() => open(collections[i])}>Edit</button>
               </div>
-              <button type="button" className="btn btn-outline" style={small} onClick={() => open(collections[i])}>Edit</button>
             </div>
           ))}
         </div>
