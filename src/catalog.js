@@ -1,7 +1,7 @@
 // Product catalogue rules shared by the app and the build scripts.
 //
 // Firestore's healthcare_products collection (one document per product) is the only source of
-// products. Signed-in staff load everything. Shoppers load /catalog.json, the published products
+// products. Signed-in staff load everything (see staffCatalog.js). Shoppers load /catalog.json, the published products
 // saved when the site was built, plus the documents whose `changedAt` is later than that: reading
 // every product for every visitor would use up the database's daily limit. So every write to a
 // product must set `changedAt`, and products are marked deleted rather than removed.

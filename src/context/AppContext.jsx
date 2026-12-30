@@ -1,8 +1,9 @@
 import React, { createContext, useState, useEffect, useMemo, useRef } from 'react';
 import { buildOrderMessage, whatsappLink, whatsappNumber } from '../whatsappMessages';
-import { db, auth, serverTimestamp, deleteField, doc, setDoc, getDoc, getDocs, writeBatch, onSnapshot, collection, deleteDoc, onIdTokenChanged, signOut, query, where } from '../config/firebase';
+import { db, auth, serverTimestamp, deleteField, doc, setDoc, getDoc, getDocs, getDocsFromServer, writeBatch, onSnapshot, collection, deleteDoc, onIdTokenChanged, signOut, query, where } from '../config/firebase';
 import { PUBLISHED_STATUS, isPublished, withoutCost, deduplicateProducts, applyChanges, allCopyIds } from '../catalog';
 import { withStoreName, withProductBrand } from '../storeName';
+import { applyDocs, changedSince, clearCopies, isUsable, readCopy, saveCopy } from '../staffCatalog';
 import { changedFields, layoutFromSettings } from '../storeSettings';
 import { CheckCircle2, AlertTriangle, X, Info, HelpCircle } from 'lucide-react';
 
@@ -534,7 +535,7 @@ export const AppProvider = ({ children }) => {
     };
     const readDocs = (snap) => snap.docs.map(d => {
       const { changedAt: _changedAt, ...product } = d.data();
-      return withProductBrand({ ...(isStaff ? product : withoutCost(product)), id: d.id });
+      return withProductBrand({ ...withoutCost(product), id: d.id });
     });
     const cache = (list) => {
       try { localStorage.setItem(CATALOG_CACHE_KEY, JSON.stringify(list)); } catch (err) { console.warn('Catalogue not cached:', err); }
@@ -551,11 +552,48 @@ export const AppProvider = ({ children }) => {
       });
     };
 
-    const loadForStaff = () => listen(() => collection(db, 'healthcare_products'), (docs) => {
-      const stored = docs.filter(p => !p.deleted);
-      storedProductsRef.current = stored;
-      show(deduplicateProducts(stored));
-    });
+    // Only what changed since the last visit, on top of the list saved in this browser (see src/staffCatalog.js)
+    const loadForStaff = async () => {
+      const project = db?.app.options.projectId;
+      const showStored = (stored) => {
+        storedProductsRef.current = stored;
+        show(deduplicateProducts(stored));
+      };
+      const read = (snap) => snap.docs.map(d => {
+        const { changedAt, ...data } = d.data();
+        return { id: d.id, data: withProductBrand(data), changedAt: changedAt?.toMillis?.() || 0, pending: d.metadata.hasPendingWrites };
+      });
+      let copy = await readCopy(project);
+      if (cancelled) return;
+      if (isUsable(copy)) {
+        showStored(copy.products);
+      } else {
+        try {
+          const all = await getDocsFromServer(collection(db, 'healthcare_products'));
+          copy = applyDocs({ products: [], newest: 0, fullAt: Date.now() }, read(all), { keep: true });
+        } catch (err) {
+          console.warn('Product download error:', err);
+          if (cancelled) return;
+          showToast(err.code === 'resource-exhausted'
+            ? "Error: the database's free daily limit is used up, so products can't be loaded. It resets in the early afternoon."
+            : 'Error: products could not be loaded. Check your connection and refresh.', 'error', 10000);
+          if (copy?.products?.length) showStored(copy.products); // more than a week old is better than nothing
+          return settle();
+        }
+        if (cancelled) return;
+        showStored(copy.products);
+        saveCopy(project, copy);
+      }
+      unsub = onSnapshot(query(collection(db, 'healthcare_products'), where('changedAt', '>', changedSince(copy))), (snap) => {
+        const docs = read(snap);
+        showStored(applyDocs(copy, docs).products);
+        if (!snap.metadata.fromCache && snap.docChanges().some(c => !c.doc.metadata.hasPendingWrites)) saveCopy(project, applyDocs(copy, docs, { keep: true }));
+        settle();
+      }, (err) => {
+        console.warn('Product sync error:', err);
+        settle();
+      });
+    };
 
     const loadForShopper = async () => {
       let saved = null;
@@ -799,6 +837,7 @@ export const AppProvider = ({ children }) => {
       setLeads([]);
       setStaffList([]);
       setStoreSettings(prev => stripSecrets(prev));
+      clearCopies();
     }
     wasStaffRef.current = isStaff;
   }, [isStaff]);
