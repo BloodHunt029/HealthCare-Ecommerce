@@ -626,6 +626,7 @@ function AppContent() {
                   )}
                   {activeTab === 'services' && <Services />}
                   {(activeTab === 'blog' || activeTab === 'faq') && <HelpPage />}
+                  {activeTab === 'checkout' && <Checkout setActiveTab={setActiveTab} onNavigate={navigateTo} />}
                   {activeTab === 'userPortal' && <UserPortal setSelectedProductId={setSelectedProductId} setActiveTab={setActiveTab} toggleCartOpen={toggleCartOpen} />}
                 </main>
               </div>

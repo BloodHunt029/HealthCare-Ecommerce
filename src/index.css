@@ -1470,6 +1470,8 @@ input:checked + .toggle-slider:before {
   .help-fab-toggle { width: 48px; min-height: 48px; padding: 0; }
   .help-fab-toggle span { display: none; }
   .pdp-sticky-bar { bottom: 61px; padding: 0.5rem 0.85rem; }
+  .pdp-sticky-bar .btn { white-space: nowrap; }
+  .pdp-sticky-add { display: none; }
   .app-container:has(.pdp-sticky-bar) .help-fab { bottom: 9rem; }
   .app-container:has(.pdp-sticky-bar) { padding-bottom: 135px !important; }
 }

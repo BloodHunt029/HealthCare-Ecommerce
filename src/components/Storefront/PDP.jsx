@@ -1,6 +1,6 @@
 import React, { useContext, useState, useEffect } from 'react';
 import { AppContext } from '../../context/AppContext';
-import { Truck, HelpCircle, Phone, ArrowLeft, Search, ShoppingBag, Heart, Share2, Copy, Check, MapPin, MessageSquare } from 'lucide-react';
+import { Truck, HelpCircle, Phone, ArrowLeft, Search, ShoppingBag, Zap, Heart, Share2, Copy, Check, MapPin, MessageSquare } from 'lucide-react';
 import ProductCard from './ProductCard';
 import RichText from './RichText';
 import { availableFirst, categoryLabel, discountPercent, imageUrl } from '../../catalog';
@@ -8,13 +8,13 @@ import { departmentsOf } from '../../departments';
 import { findCollection } from '../../collections';
 import { productHighlights } from '../../highlights';
 import { productQuestion, whatsappHref } from '../../contact';
-import { canBackorder, maxQuantity } from '../../cart';
+import { canBackorder, cartItemKey, maxQuantity } from '../../cart';
 
 // Filler the CSV importer used to add to every product; says nothing about the item
 const FILLER_SPECS = ['high clinical grade durability', 'certified patient safety'];
 
 export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
-  const { storeProducts: products, catalogSettled, cart, addToCart, wishlist, toggleWishlist, storeSettings, layout, showToast } = useContext(AppContext);
+  const { storeProducts: products, catalogSettled, cart, addToCart, updateCartQty, wishlist, toggleWishlist, storeSettings, layout, showToast } = useContext(AppContext);
   const [product, setProduct] = useState(null);
   
   // States
@@ -98,24 +98,39 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
   const inCart = cart.filter(i => i.id === product.id).reduce((n, i) => n + i.qty, 0);
   const canAdd = Math.max(0, maxQuantity(product) - inCart);
 
+  const cartItem = {
+    id: product.id,
+    title: product.title,
+    price: activePrice,
+    type: 'buy',
+    qty: quantity,
+    image: product.image,
+    variant: selectedVariant || null,
+    rentDuration: null,
+    securityDeposit: 0
+  };
+
+  // Straight to checkout with the chosen quantity. Pressing it again after going back must not add more.
+  const handleBuyNow = () => {
+    const key = cartItemKey(cartItem);
+    const same = cart.find(i => cartItemKey(i) === key);
+    const most = maxQuantity(product) - inCart + (same?.qty || 0); // other sizes share the stock
+    if (quantity > most) {
+      showToast(most > 0 ? `You can buy at most ${most} of this` : `All ${maxQuantity(product)} in stock are already in your cart`, 'info');
+      setQuantity(Math.max(1, most));
+      return;
+    }
+    if (same) updateCartQty(key, quantity);
+    else addToCart(cartItem);
+    setActiveTab('checkout');
+  };
+
   const handleAddToCart = () => {
     if (quantity > canAdd) {
       showToast(canBackorder(product) ? `At most ${maxQuantity(product)} per order` : canAdd === 0 ? `All ${maxQuantity(product)} in stock are already in your cart` : `Only ${canAdd} more in stock`, 'info');
       setQuantity(Math.max(1, canAdd));
       return;
     }
-    const cartItem = {
-      id: product.id,
-      title: product.title,
-      price: activePrice,
-      type: 'buy',
-      qty: quantity,
-      image: product.image,
-      variant: selectedVariant || null,
-      rentDuration: null,
-      securityDeposit: 0
-    };
-
     addToCart(cartItem);
     showToast(`Added ${quantity} to cart`, 'success');
   };
@@ -369,7 +384,7 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
           </div>
 
           {/* CTA Row */}
-          <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '1.5rem' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1.5rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', border: '1px solid hsl(var(--border))', borderRadius: '8px', overflow: 'hidden' }}>
               <button 
                 aria-label="Decrease quantity"
@@ -392,8 +407,8 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
             </div>
 
             <button 
-              className="btn btn-primary" 
-              style={{ flex: 1, padding: '0.75rem 1.5rem' }} 
+              className={`btn ${canBuy ? 'btn-outline' : 'btn-primary'}`}
+              style={{ flex: 1, padding: '0.75rem 1rem', whiteSpace: 'nowrap' }}
               disabled={!canBuy}
               onClick={handleAddToCart}
             >
@@ -410,6 +425,12 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
             >
               <Heart size={20} fill={wishlist.includes(product.id) ? '#ef4444' : 'none'} />
             </button>
+
+            {canBuy && (
+              <button type="button" className="btn btn-primary btn-wide" onClick={handleBuyNow}>
+                <Zap size={18} aria-hidden="true" /> Buy Now
+              </button>
+            )}
           </div>
 
           <a className="btn pdp-whatsapp" target="_blank" rel="noopener noreferrer" href={whatsappHref(storeSettings, productQuestion(product))}>
@@ -559,9 +580,10 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
             <div className="pdp-sticky-title">{product.title}</div>
             <strong>₹{product.price.toLocaleString('en-IN')}</strong>
           </div>
-          <button className="btn btn-primary" disabled={!canBuy} onClick={handleAddToCart}>
-            <ShoppingBag size={18} aria-hidden="true" /> {canBuy ? 'Add to Cart' : 'Out of Stock'}
+          <button className={`btn ${canBuy ? 'btn-outline' : 'btn-primary'}`} disabled={!canBuy} aria-label={canBuy ? 'Add to Cart' : undefined} onClick={handleAddToCart}>
+            <ShoppingBag size={18} aria-hidden="true" /> <span className={canBuy ? 'pdp-sticky-add' : undefined}>{canBuy ? 'Add to Cart' : 'Out of Stock'}</span>
           </button>
+          {canBuy && <button type="button" className="btn btn-primary" onClick={handleBuyNow}>Buy Now</button>}
         </div>
       )}
 
