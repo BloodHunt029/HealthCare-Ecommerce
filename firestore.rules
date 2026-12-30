@@ -46,6 +46,11 @@ service cloud.firestore {
       return hasRole(['Super Admin']);
     }
 
+    // Names, phone numbers and addresses: only for the roles that deal with customers
+    function seesCustomers() {
+      return hasRole(['Super Admin', 'Order/Support Agent']);
+    }
+
     // Who may write each shared store document (Super Admin may write all of them)
     function canWriteStoreKey(key) {
       return isSuperAdmin()
@@ -67,9 +72,10 @@ service cloud.firestore {
     // ---------- shared store documents ----------
     match /healthcare_store/{key} {
       // Catalog, content, layout and public settings are readable by everyone.
-      // Orders, customers, leads and the old product list (it holds cost prices) are staff-only.
+      // Orders, customers and leads are for the roles that deal with customers; the old product list
+      // (it holds cost prices) is staff-only.
       allow read: if key in ['aeon_discounts', 'aeon_faqs', 'aeon_blogs', 'aeon_settings', 'aeon_layout']
-                  || isStaff();
+                  || (key in ['aeon_orders', 'aeon_customers', 'aeon_leads'] ? seesCustomers() : isStaff());
       allow write: if canWriteStoreKey(key);
     }
 
@@ -89,7 +95,7 @@ service cloud.firestore {
     // bypasses these rules) after it reprices the cart. Browsers cannot create orders directly.
     // A signed-in customer may read their own orders (customerUid is set by the server).
     match /healthcare_orders/{orderId} {
-      allow read: if isStaff()
+      allow read: if seesCustomers()
                   || (signedIn() && resource.data.customerUid == request.auth.uid);
       allow create: if hasRole(['Super Admin', 'Order/Support Agent']); // manual orders from the admin panel
       allow update: if hasRole(['Super Admin', 'Order/Support Agent']);
@@ -98,7 +104,7 @@ service cloud.firestore {
 
     // ---------- callback / service leads ----------
     match /healthcare_leads/{leadId} {
-      allow read: if isStaff();
+      allow read: if seesCustomers();
       allow create: if isValidNewLead(leadId);
       allow update, delete: if hasRole(['Super Admin', 'Order/Support Agent']);
     }
@@ -115,7 +121,7 @@ service cloud.firestore {
     }
 
     match /healthcare_customers/{uid} {
-      allow read: if (signedIn() && request.auth.uid == uid) || isStaff();
+      allow read: if (signedIn() && request.auth.uid == uid) || seesCustomers();
       allow create, update: if signedIn() && request.auth.uid == uid && isValidCustomerProfile();
       allow delete: if signedIn() && request.auth.uid == uid;
     }

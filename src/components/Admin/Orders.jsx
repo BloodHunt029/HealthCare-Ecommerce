@@ -1,18 +1,22 @@
-import React, { useContext, useState } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
 import { AppContext } from '../../context/AppContext';
+import { useShowPanel } from './useShowPanel';
+import { customerIndex } from '../../customers';
+import { mobileNumber } from '../../cart';
 import { callFunction } from '../../config/firebase';
 import { escapeHtml as esc, invoiceTax, productTax } from '../../tax';
 import OrderWhatsAppPanel from './OrderWhatsAppPanel';
-import { 
-  Calendar, Search, Check, Ban, DollarSign, Download, 
-  ChevronRight, FileSpreadsheet, Plus, X, ArrowLeft, 
-  Edit, Globe, Tag, Trash2, ShoppingBag, CreditCard, User, AlertCircle, Printer, UserPlus, PlusCircle
-} from 'lucide-react';
+import { paymentLabel } from '../../orders';
+import { Search, Check, Ban, ChevronRight, FileSpreadsheet, Plus, X, ArrowLeft, Edit, Tag, Trash2, ShoppingBag, Printer } from 'lucide-react';
 
-export default function Orders() {
-  const { orders, products, customers, setCustomers, createOrder, updateOrderStatus, updatePaymentStatus, exportToCSV, showConfirm, showToast, storeSettings } = useContext(AppContext);
+const METHOD_NAMES = { razorpay: 'online', cod: 'cash', upi: 'UPI', bank: 'bank transfer' };
+const STATUS_NAMES = { pending: 'To send', shipped: 'Shipped', fulfilled: 'Delivered', delivered: 'Delivered', awaiting_payment: 'Awaiting payment', cancelled: 'Cancelled' };
+
+export default function Orders({ startWith, onStarted }) {
+  const { orders, products, customers, createOrder, updateOrderStatus, markOrderPaid, recordManualRefund, exportToCSV, showConfirm, showToast, storeSettings } = useContext(AppContext);
   const [isRefunding, setIsRefunding] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
+  const [isSavingOrder, setIsSavingOrder] = useState(false);
   
   // View Toggle: Table View vs Shopify Create Order Page View
   const [isCreatingOrderPage, setIsCreatingOrderPage] = useState(false);
@@ -44,57 +48,36 @@ export default function Orders() {
   const [showShippingInput, setShowShippingInput] = useState(false);
 
   // Payment & Status Defaults
-  const [draftPaymentMethod, setDraftPaymentMethod] = useState('razorpay');
-  const [draftPaymentStatus, setDraftPaymentStatus] = useState('paid');
+  const [draftPaymentMethod, setDraftPaymentMethod] = useState('cod');
+  const [draftPaymentStatus, setDraftPaymentStatus] = useState('pending');
   const [draftOrderStatus, setDraftOrderStatus] = useState('pending');
-  const [draftOrderType, setDraftOrderType] = useState('buy');
 
   // Sidebar States (Notes, Customer, Markets, Tags)
   const [notes, setNotes] = useState('');
   const [isEditingNotes, setIsEditingNotes] = useState(false);
   const [orderTags, setOrderTags] = useState('');
-  const [selectedMarket, setSelectedMarket] = useState('India');
-  const [selectedCurrency, setSelectedCurrency] = useState('Indian Rupee (INR ₹)');
 
   // Customer Selection & Search Dropdown
   const [customerSearch, setCustomerSearch] = useState('');
-  const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerEmail, setCustomerEmail] = useState('');
   const [customerAddress, setCustomerAddress] = useState('');
-  const [customerCity, setCustomerCity] = useState('Chennai');
-  const [customerPincode, setCustomerPincode] = useState('600089');
+  const [customerCity, setCustomerCity] = useState('');
+  const [customerPincode, setCustomerPincode] = useState('');
   const [showCustomerDropdown, setShowCustomerDropdown] = useState(false);
 
-  // -------------------------------------------------------------
-  // SHOPIFY-STYLE "NEW CUSTOMER" MODAL STATES
-  // -------------------------------------------------------------
-  const [showNewCustomerModal, setShowNewCustomerModal] = useState(false);
-  const [newCustFirstName, setNewCustFirstName] = useState('');
-  const [newCustLastName, setNewCustLastName] = useState('');
-  const [newCustEmail, setNewCustEmail] = useState('');
-  const [newCustPhone, setNewCustPhone] = useState('');
-  const [newCustLanguage, setNewCustLanguage] = useState('English [Default]');
-  const [newCustAgreeEmail, setNewCustAgreeEmail] = useState(false);
-  const [newCustAgreeSms, setNewCustAgreeSms] = useState(false);
-  const [newCustAgreeWhatsapp, setNewCustAgreeWhatsapp] = useState(false);
-  const [newCustAddressLine1, setNewCustAddressLine1] = useState('');
-  const [newCustCity, setNewCustCity] = useState('Chennai');
-  const [newCustPincode, setNewCustPincode] = useState('600089');
-  const [newCustNotes, setNewCustNotes] = useState('');
-  const [newCustTags, setNewCustTags] = useState('');
-
   const selectedOrder = orders.find(o => o.id === selectedOrderId);
+  const panel = useShowPanel(selectedOrder?.id);
 
   // Filtered Orders for Table List
   const filteredOrders = orders.filter(o => {
-    if (filterStatus !== 'All' && o.status !== filterStatus) return false;
+    if (filterStatus !== 'All' && (o.status === 'delivered' ? 'fulfilled' : o.status) !== filterStatus) return false;
     if (searchQuery.trim().length > 0) {
       const q = searchQuery.toLowerCase();
       const matchId = o.id.toLowerCase().includes(q);
-      const matchCustomer = o.customerName.toLowerCase().includes(q);
-      const matchPhone = o.customerPhone.includes(q);
+      const matchCustomer = String(o.customerName || '').toLowerCase().includes(q);
+      const matchPhone = String(o.customerPhone || '').includes(q);
       if (!matchId && !matchCustomer && !matchPhone) return false;
     }
     return true;
@@ -115,7 +98,7 @@ export default function Orders() {
   const handleAddSelectedProductsFromModal = () => {
     const productsToAdd = products.filter(p => selectedProductIdsInModal.includes(p.id));
     setDraftItems(prev => {
-      let updated = [...prev];
+      let updated = prev.map(i => ({ ...i })); // copies: changing the old ones would count twice
       productsToAdd.forEach(p => {
         const existingIndex = updated.findIndex(i => i.id === p.id);
         if (existingIndex > -1) {
@@ -150,8 +133,8 @@ export default function Orders() {
         title: customItemTitle,
         price: Number(customItemPrice),
         qty: Number(customItemQty),
-        image: 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?w=300',
-        category: 'Custom Item'
+        image: '',
+        category: 'Custom item'
       }
     ]);
     setCustomItemTitle('');
@@ -176,101 +159,79 @@ export default function Orders() {
     setDraftItems(prev => prev.filter(item => item.id !== id));
   };
 
-  // Create New Customer from Shopify Modal
-  const handleCreateNewCustomerSubmit = (e) => {
-    if (e) e.preventDefault();
-    const fullName = `${newCustFirstName} ${newCustLastName}`.trim() || 'New Customer';
-    const newCustObj = {
-      id: `CUST-${Date.now()}`,
-      name: fullName,
-      phone: newCustPhone || '',
-      email: newCustEmail || '',
-      location: [newCustAddressLine1, newCustCity, newCustPincode].filter(Boolean).join(', '),
-      ordersCount: 0,
-      totalSpent: 0,
-      notes: newCustNotes,
-      tags: newCustTags
-    };
+  // Fill the form from a known customer, with the address of their last order
+  const chooseCustomer = (c) => {
+    const last = orders.find(o => o.shippingAddress && customerIndex([{ phone: o.customerPhone, email: o.customerEmail }], c) === 0);
+    setCustomerName(c.name);
+    setCustomerPhone(c.phone);
+    setCustomerEmail(c.email);
+    setCustomerAddress(last?.shippingAddress.address || '');
+    setCustomerCity(last?.shippingAddress.city || c.location);
+    setCustomerPincode(last?.shippingAddress.pincode || '');
+    setCustomerSearch('');
+    setShowCustomerDropdown(false);
+  };
 
-    if (setCustomers) {
-      setCustomers(prev => [newCustObj, ...prev]);
-    }
+  // Opened from the customer list with "New phone order"
+  useEffect(() => {
+    if (!startWith) return;
+    setIsCreatingOrderPage(true);
+    if (startWith.customer) chooseCustomer(startWith.customer);
+    onStarted();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-    // Automatically set as active customer for draft order
-    setSelectedCustomer(newCustObj);
-    setCustomerName(fullName);
-    setCustomerPhone(newCustObj.phone);
-    setCustomerEmail(newCustObj.email);
-    setCustomerAddress(newCustObj.location);
-    setCustomerSearch(fullName);
-
-    setShowNewCustomerModal(false);
-
-    // Reset modal state
-    setNewCustFirstName('');
-    setNewCustLastName('');
-    setNewCustEmail('');
-    setNewCustPhone('');
-    setNewCustAddressLine1('');
-    setNewCustNotes('');
-    setNewCustTags('');
+  const resetDraft = () => {
+    setDraftItems([]);
+    [setCustomerName, setCustomerPhone, setCustomerEmail, setCustomerAddress, setCustomerCity, setCustomerPincode, setCustomerSearch, setNotes, setOrderTags].forEach(set => set(''));
+    setDiscountAmount(0);
+    setShippingFee(0);
+    setDraftPaymentMethod('cod');
+    setDraftPaymentStatus('pending');
+    setDraftOrderStatus('pending');
   };
 
   // Submit & Save Draft Order
-  const handleSaveDraftOrder = (e) => {
+  const handleSaveDraftOrder = async (e) => {
     if (e) e.preventDefault();
+    if (isSavingOrder) return;
+    const problem = draftItems.length === 0 ? 'add at least one product or custom item'
+      : !customerName.trim() ? "enter the customer's name"
+        : !mobileNumber(customerPhone) ? 'enter a 10-digit mobile number'
+          : customerPincode && !/^[1-9]\d{5}$/.test(customerPincode) ? 'the pincode must have 6 digits'
+            : Number(discountAmount) > draftSubtotal ? 'the discount is more than the products cost' : null;
+    if (problem) return showToast(`Error: ${problem}.`, 'error');
 
-    if (draftItems.length === 0) {
-      alert('Please add at least one product or custom item to create the order.');
-      return;
-    }
-
-    if (!customerName || !customerPhone) {
-      alert('Please select or create a customer on the right sidebar.');
-      return;
-    }
-
-    const payload = {
-      customerName,
-      customerEmail: customerEmail || `${customerName.toLowerCase().replace(/\s+/g, '')}@gmail.com`,
-      customerPhone,
+    const name = customerName.trim();
+    const phone = `+91${mobileNumber(customerPhone)}`;
+    setIsSavingOrder(true);
+    const saved = await createOrder({
+      customerName: name,
+      customerEmail: customerEmail.trim(),
+      customerPhone: phone,
       items: draftItems,
       subtotal: draftSubtotal,
-      depositTotal: draftOrderType === 'rental' ? 3000 : 0,
-      discountAmount: Number(discountAmount),
-      shippingFee: Number(shippingFee),
+      depositTotal: 0,
+      discountAmount: Number(discountAmount) || 0,
+      shippingFee: Number(shippingFee) || 0,
       total: draftTotal,
+      totalPaise: Math.round(draftTotal * 100),
       paymentMethod: draftPaymentMethod,
       paymentStatus: draftPaymentStatus,
       status: draftOrderStatus,
-      shippingAddress: {
-        name: customerName,
-        phone: customerPhone,
-        address: customerAddress || '114 Mount Poonamallee High Rd',
-        city: customerCity,
-        pincode: customerPincode
-      },
-      orderType: draftOrderType,
+      shippingAddress: { name, phone, address: customerAddress.trim(), city: customerCity.trim(), pincode: customerPincode.trim() },
+      orderType: 'buy',
       notes,
-      tags: orderTags,
-      currency: selectedCurrency
-    };
-
-    const newId = createOrder(payload);
-    setSelectedOrderId(newId);
+      tags: orderTags
+    });
+    setIsSavingOrder(false);
+    if (!saved) return; // the reason has been shown; the form keeps what was typed
+    showToast(saved.stockUpdated
+      ? `Order ${saved.id} saved and its stock updated.`
+      : `Order ${saved.id} saved. Its stock could not be updated automatically: please change it in Inventory.`, saved.stockUpdated ? 'success' : 'info', saved.stockUpdated ? 3500 : 9000);
+    setSelectedOrderId(saved.id);
     setIsCreatingOrderPage(false);
-
-    // Reset draft state
-    setDraftItems([]);
-    setSelectedCustomer(null);
-    setCustomerName('');
-    setCustomerPhone('');
-    setCustomerEmail('');
-    setCustomerAddress('');
-    setNotes('');
-    setOrderTags('');
-    setDiscountAmount(0);
-    setShippingFee(0);
+    resetDraft();
   };
 
   const handleProcessRefund = (e) => {
@@ -284,6 +245,10 @@ export default function Orders() {
     }
     const remaining = Number(order.total || 0) - Number(order.refundedPaise || 0) / 100;
     const label = `₹${(amount ?? remaining).toLocaleString('en-IN')}`;
+    if ((amount ?? remaining) > remaining) {
+      showToast(`Error: only ₹${remaining.toLocaleString('en-IN')} is left to refund on this order.`, 'error');
+      return;
+    }
 
     // Online payments: real refund through Razorpay (server checks the staff role)
     if (order.paymentMethod === 'razorpay' && order.razorpayPaymentId) {
@@ -310,28 +275,39 @@ export default function Orders() {
     // Cash / manual UPI: no gateway, so this only records that staff returned the money
     showConfirm(
       'Record manual refund',
-      `This order was not paid online, so no money is sent automatically. Mark order #${order.id} as refunded after you have returned ${label} to the customer yourself?`,
-      () => {
-        updatePaymentStatus(order.id, 'refunded');
+      `This order was not paid online, so no money is sent automatically. Record the refund on order #${order.id} once you have returned ${label} to the customer yourself.`,
+      async () => {
+        if (!await recordManualRefund(order, amount ?? remaining)) return;
         setRefundAmount('');
-        showToast(`Order #${order.id} marked as refunded.`);
+        showToast(`Refund of ${label} recorded for order #${order.id}.`);
       },
-      'Mark as refunded'
+      'Record refund'
     );
   };
 
+  const handleStatus = async (order, status) => {
+    if (await updateOrderStatus(order.id, status)) showToast(`Order #${order.id}: ${STATUS_NAMES[status].toLowerCase()}.`);
+  };
+
+  const handleMarkPaid = (order) => showConfirm(
+    'Payment received',
+    `Have you received ₹${Number(order.total || 0).toLocaleString('en-IN')} for order #${order.id}?`,
+    async () => { if (await markOrderPaid(order.id)) showToast(`Order #${order.id} marked as paid.`); },
+    'Mark as paid'
+  );
+
   const handleCancelOrder = (order) => {
-    const fromStorefront = order.source === 'storefront';
+    const onServer = !!order.finalizedAt || order.source === 'storefront'; // its stock was taken by the server
     const notes = [
       `Cancel order #${order.id}?`,
-      fromStorefront && (order.status === 'shipped' ? 'Its stock is put back, so do this only once the goods have been returned.' : 'Its stock is put back.'),
+      onServer && (order.status === 'shipped' ? 'Its stock is put back, so do this only once the goods have been returned.' : 'Its stock is put back.'),
       ['paid', 'partially_refunded'].includes(order.paymentStatus) && 'The payment is not refunded automatically: use "Issue refunds" as well.',
       'This cannot be undone.'
     ].filter(Boolean).join(' ');
     showConfirm('Cancel order', notes, async () => {
-      // Orders entered by staff never reduced stock, so only their status changes
-      if (!fromStorefront) {
-        updateOrderStatus(order.id, 'cancelled');
+      // Older orders entered by staff never reduced stock, so only their status changes
+      if (!onServer) {
+        if (await updateOrderStatus(order.id, 'cancelled')) showToast(`Order #${order.id} cancelled.`);
         return;
       }
       setIsCancelling(true);
@@ -356,7 +332,6 @@ export default function Orders() {
             body { font-family: sans-serif; padding: 20px; text-align: center; }
             .label-box { border: 3px double #000; padding: 20px; border-radius: 8px; max-width: 450px; margin: 0 auto; text-align: left; }
             .header { border-bottom: 2px solid #000; padding-bottom: 10px; margin-bottom: 15px; display: flex; justify-content: space-between; }
-            .qr-mock { background: #000; width: 60px; height: 60px; }
             .pincode { font-size: 24px; font-weight: bold; border: 2px solid #000; padding: 5px 10px; display: inline-block; margin-top: 10px; }
           </style>
         </head>
@@ -365,9 +340,9 @@ export default function Orders() {
             <div class="header">
               <div>
                 <strong>${esc(storeSettings?.storeName || 'AyuMedCare')} Ship Label</strong><br/>
-                Express Courier Services
+                Order ${esc(order.id)}
               </div>
-              <div class="qr-mock"></div>
+              <div><strong>${order.paymentStatus === 'pending' ? `COLLECT ₹${Number(order.total || 0).toLocaleString('en-IN')}` : order.paymentStatus === 'paid' ? 'PAID' : ''}</strong></div>
             </div>
             <div>To: <strong>${esc(order.shippingAddress.name)}</strong></div>
             <div>Phone: ${esc(order.shippingAddress.phone)}</div>
@@ -376,7 +351,6 @@ export default function Orders() {
             <div class="pincode">PIN: ${esc(order.shippingAddress.pincode)}</div>
             <hr/>
             <div><strong>Items:</strong> ${order.items.map(i => `${esc(i.title)} (x${esc(i.qty)})`).join(', ')}</div>
-            <div><strong>Weight / Volumetric:</strong> Auto-calculated Cargo</div>
           </div>
           <script>window.print();</script>
         </body>
@@ -505,7 +479,7 @@ export default function Orders() {
     const filteredProductsForPicker = products.filter(p => {
       if (productCategoryFilter !== 'All' && p.category !== productCategoryFilter) return false;
       if (!productSearchQuery.trim()) return true;
-      return p.title.toLowerCase().includes(productSearchQuery.toLowerCase()) || p.category.toLowerCase().includes(productSearchQuery.toLowerCase());
+      return p.title.toLowerCase().includes(productSearchQuery.toLowerCase()) || String(p.sku || '').toLowerCase().includes(productSearchQuery.toLowerCase()) || String(p.category || '').toLowerCase().includes(productSearchQuery.toLowerCase());
     });
 
     const filteredCustomersForSearch = (customers || []).filter(c => {
@@ -538,7 +512,7 @@ export default function Orders() {
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
             <button 
               className="btn btn-outline" 
-              onClick={() => setIsCreatingOrderPage(false)}
+              onClick={() => { setIsCreatingOrderPage(false); resetDraft(); }}
               style={{ fontWeight: '600' }}
             >
               Discard
@@ -546,15 +520,16 @@ export default function Orders() {
             <button 
               className="btn btn-primary" 
               onClick={handleSaveDraftOrder}
+              disabled={isSavingOrder}
               style={{ padding: '0.65rem 1.5rem', fontWeight: '700' }}
             >
-              Save Order
+              {isSavingOrder ? 'Saving…' : 'Save Order'}
             </button>
           </div>
         </div>
 
         {/* Shopify 2-Column Dashboard Grid: Main Left Pane (2/3) + Sidebar Right Cards (1/3) */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: '1.75rem', alignItems: 'start' }}>
+        <div className="admin-form-split">
           
           {/* LEFT MAIN PANE */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
@@ -596,10 +571,10 @@ export default function Orders() {
                   {draftItems.map((item) => (
                     <div key={item.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.85rem', border: '1px solid #e2e8f0', borderRadius: '8px', backgroundColor: '#ffffff' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
-                        <img src={item.image} alt={item.title} style={{ width: '48px', height: '48px', objectFit: 'cover', borderRadius: '6px', backgroundColor: '#f1f5f9' }} />
+                        <img src={item.image || undefined} alt="" style={{ width: '48px', height: '48px', objectFit: 'cover', borderRadius: '6px', backgroundColor: '#f1f5f9' }} />
                         <div>
                           <div style={{ fontSize: '0.9rem', fontWeight: '700', color: '#1e293b' }}>{item.title}</div>
-                          <div style={{ fontSize: '0.75rem', color: '#64748b' }}>₹{item.price.toLocaleString('en-IN')} each ({item.category})</div>
+                          <div style={{ fontSize: '0.75rem', color: '#64748b' }}>₹{item.price.toLocaleString('en-IN')} each</div>
                         </div>
                       </div>
 
@@ -647,7 +622,7 @@ export default function Orders() {
               <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '1.25rem', backgroundColor: '#fafafa', marginBottom: '1.5rem' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.65rem', fontSize: '0.9rem' }}>
                   <span style={{ color: '#64748b' }}>Subtotal</span>
-                  <span style={{ fontWeight: '700', color: '#1e293b' }}>₹{draftSubtotal.toLocaleString('en-IN')}.00</span>
+                  <span style={{ fontWeight: '700', color: '#1e293b' }}>₹{draftSubtotal.toLocaleString('en-IN')}</span>
                 </div>
 
                 {/* Add Discount Row */}
@@ -669,7 +644,7 @@ export default function Orders() {
                       style={{ width: '110px', padding: '2px 8px', fontSize: '0.85rem' }}
                     />
                   ) : (
-                    <span style={{ color: '#64748b' }}>— ₹{discountAmount}.00</span>
+                    <span style={{ color: '#64748b' }}>₹{discountAmount}</span>
                   )}
                 </div>
 
@@ -692,47 +667,47 @@ export default function Orders() {
                       style={{ width: '110px', padding: '2px 8px', fontSize: '0.85rem' }}
                     />
                   ) : (
-                    <span style={{ color: '#64748b' }}>— ₹{shippingFee}.00</span>
+                    <span style={{ color: '#64748b' }}>₹{shippingFee}</span>
                   )}
                 </div>
 
                 {/* Tax row */}
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.75rem', fontSize: '0.9rem', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.65rem' }}>
-                  <span style={{ color: '#64748b' }}>Estimated tax (12% GST)</span>
-                  <span style={{ color: '#64748b', fontSize: '0.85rem' }}>Inclusive</span>
+                  <span style={{ color: '#64748b' }}>GST</span>
+                  <span style={{ color: '#64748b', fontSize: '0.85rem' }}>Included in prices</span>
                 </div>
 
                 {/* Total */}
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '1.1rem', fontWeight: '800', color: '#1e293b' }}>
                   <span>Total</span>
-                  <span>₹{draftTotal.toLocaleString('en-IN')}.00</span>
+                  <span>₹{draftTotal.toLocaleString('en-IN')}</span>
                 </div>
               </div>
 
               {/* Order Fulfillment & Payment Options Controls */}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem' }}>
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label" style={{ fontWeight: '700' }}>Payment Gateway</label>
+                  <label className="form-label" style={{ fontWeight: '700' }}>Payment method</label>
                   <select className="form-input" value={draftPaymentMethod} onChange={(e) => setDraftPaymentMethod(e.target.value)}>
-                    <option value="razorpay">Razorpay Online</option>
-                    <option value="paypal">PayPal Express</option>
-                    <option value="upi">Direct UPI</option>
-                    <option value="cod">Cash on Delivery</option>
+                    <option value="cod">Cash</option>
+                    <option value="upi">UPI</option>
+                    <option value="razorpay">Razorpay payment link</option>
+                    <option value="bank">Bank transfer</option>
                   </select>
                 </div>
                 <div className="form-group" style={{ marginBottom: 0 }}>
                   <label className="form-label" style={{ fontWeight: '700' }}>Payment Status</label>
                   <select className="form-input" value={draftPaymentStatus} onChange={(e) => setDraftPaymentStatus(e.target.value)}>
-                    <option value="paid">Paid (Mark as paid)</option>
-                    <option value="pending">Pending (Send invoice)</option>
+                    <option value="pending">Not paid yet</option>
+                    <option value="paid">Paid</option>
                   </select>
                 </div>
                 <div className="form-group" style={{ marginBottom: 0 }}>
                   <label className="form-label" style={{ fontWeight: '700' }}>Fulfillment Status</label>
                   <select className="form-input" value={draftOrderStatus} onChange={(e) => setDraftOrderStatus(e.target.value)}>
                     <option value="pending">Pending</option>
-                    <option value="fulfilled">Fulfilled</option>
                     <option value="shipped">Shipped</option>
+                    <option value="fulfilled">Delivered</option>
                   </select>
                 </div>
               </div>
@@ -772,149 +747,47 @@ export default function Orders() {
             </div>
 
             {/* CARD 2: CUSTOMER (SHOPIFY EXACT MATCH DROPDOWN & SELECTED STATE) */}
-            <div className="card" style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1px solid #e2e8f0', padding: '1.25rem', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
-                <h4 style={{ fontSize: '0.95rem', fontWeight: '800', color: '#1e293b', margin: 0 }}>Customer</h4>
-                {selectedCustomer && (
-                  <button 
-                    type="button" 
-                    onClick={() => {
-                      setSelectedCustomer(null);
-                      setCustomerName('');
-                      setCustomerPhone('');
-                      setCustomerEmail('');
-                      setCustomerAddress('');
-                      setCustomerSearch('');
-                    }}
-                    style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#ef4444', fontSize: '0.75rem', fontWeight: '700' }}
-                  >
-                    Remove
-                  </button>
+            <div className="card" style={{ padding: '1.25rem' }}>
+              <h4 style={{ fontSize: '0.95rem', fontWeight: '800', marginBottom: '0.75rem' }}>Customer</h4>
+              <div style={{ position: 'relative', marginBottom: '1rem' }}>
+                <input
+                  type="search"
+                  className="form-input"
+                  aria-label="Find an existing customer"
+                  value={customerSearch}
+                  onFocus={() => setShowCustomerDropdown(true)}
+                  onBlur={() => setShowCustomerDropdown(false)}
+                  onChange={(e) => { setCustomerSearch(e.target.value); setShowCustomerDropdown(true); }}
+                  placeholder="Find an existing customer"
+                />
+                {showCustomerDropdown && customerSearch.trim() && (
+                  <div className="card" style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 30, maxHeight: '260px', overflowY: 'auto', marginTop: '4px', padding: 0 }}>
+                    {filteredCustomersForSearch.length === 0
+                      ? <p style={{ padding: '0.75rem', fontSize: '0.8rem', color: 'hsl(var(--text-muted))' }}>Not found. Fill in the details below; they are added to your customers.</p>
+                      : filteredCustomersForSearch.slice(0, 20).map(c => (
+                        // onMouseDown: before the search box loses focus and closes the list
+                        <button type="button" key={c.id} onMouseDown={(e) => { e.preventDefault(); chooseCustomer(c); }} style={{ display: 'block', width: '100%', textAlign: 'left', padding: '0.65rem 0.85rem', borderBottom: '1px solid hsl(var(--border))' }}>
+                          <strong style={{ display: 'block', fontSize: '0.85rem' }}>{c.name}</strong>
+                          <span style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))' }}>{c.phone}</span>
+                        </button>
+                      ))}
+                  </div>
                 )}
               </div>
-              
-              {!selectedCustomer ? (
-                /* Customer Search / Selection Box */
-                <div style={{ position: 'relative' }}>
-                  <input 
-                    type="text" 
-                    className="form-input" 
-                    value={customerSearch} 
-                    onFocus={() => setShowCustomerDropdown(true)}
-                    onChange={(e) => { setCustomerSearch(e.target.value); setShowCustomerDropdown(true); }}
-                    placeholder="Search or create a customer"
-                    style={{ paddingLeft: '2.25rem', fontSize: '0.85rem', borderColor: '#2563eb' }}
-                  />
-                  <Search size={16} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} />
-
-                  {/* Dropdown Menu matching Screenshot 1 */}
-                  {showCustomerDropdown && (
-                    <div style={{
-                      position: 'absolute',
-                      top: '100%', left: 0, right: 0,
-                      backgroundColor: '#ffffff',
-                      border: '1px solid #cbd5e1',
-                      borderRadius: '8px',
-                      boxShadow: '0 10px 25px -5px rgba(0,0,0,0.15)',
-                      zIndex: 30,
-                      maxHeight: '260px',
-                      overflowY: 'auto',
-                      marginTop: '4px'
-                    }}>
-                      {/* Top Item: Create a new customer button */}
-                      <button 
-                        type="button"
-                        onClick={() => { setShowCustomerDropdown(false); setShowNewCustomerModal(true); }}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '0.6rem',
-                          width: '100%',
-                          padding: '0.75rem 0.85rem',
-                          backgroundColor: '#f1f5f9',
-                          border: 'none',
-                          borderBottom: '1px solid #e2e8f0',
-                          cursor: 'pointer',
-                          textAlign: 'left',
-                          fontSize: '0.85rem',
-                          fontWeight: '700',
-                          color: '#1e293b',
-                          transition: 'background-color 0.15s ease'
-                        }}
-                      >
-                        <UserPlus size={16} style={{ color: '#2563eb' }} />
-                        <span>Create a new customer</span>
-                      </button>
-
-                      {/* Existing Customer Rows */}
-                      {filteredCustomersForSearch.length === 0 ? (
-                        <div style={{ padding: '0.85rem', textAlign: 'center', color: '#94a3b8', fontSize: '0.8rem' }}>
-                          No customers found matching query.
-                        </div>
-                      ) : (
-                        filteredCustomersForSearch.map(c => (
-                          <div 
-                            key={c.id} 
-                            onClick={() => {
-                              setSelectedCustomer(c);
-                              setCustomerName(c.name);
-                              setCustomerPhone(c.phone);
-                              setCustomerEmail(c.email);
-                              setCustomerAddress(c.location || '114 Mount Poonamallee High Rd');
-                              setCustomerSearch(c.name);
-                              setShowCustomerDropdown(false);
-                            }}
-                            style={{ padding: '0.75rem 0.85rem', borderBottom: '1px solid #f8fafc', cursor: 'pointer', transition: 'background 0.15s ease' }}
-                            onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#f8fafc'}
-                            onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
-                          >
-                            <div style={{ fontWeight: '700', color: '#1e293b', fontSize: '0.85rem' }}>{c.name}</div>
-                            <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '2px' }}>{c.phone}</div>
-                            {c.email && <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>{c.email}</div>}
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  )}
+              {[
+                ['Name *', customerName, setCustomerName, {}],
+                ['Mobile number *', customerPhone, setCustomerPhone, { type: 'tel', inputMode: 'tel' }],
+                ['Email', customerEmail, setCustomerEmail, { type: 'email' }],
+                ['Address', customerAddress, setCustomerAddress, { placeholder: 'House number, street, area' }],
+                ['City or town', customerCity, setCustomerCity, {}],
+                ['Pincode', customerPincode, setCustomerPincode, { inputMode: 'numeric', maxLength: 6 }]
+              ].map(([label, value, set, props]) => (
+                <div className="form-group" key={label} style={{ marginBottom: '0.75rem' }}>
+                  <label className="form-label">{label}
+                    <input className="form-input" {...props} value={value} onChange={(e) => set(e.target.value)} />
+                  </label>
                 </div>
-              ) : (
-                /* Selected Customer Details Display Card */
-                <div style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '0.85rem' }}>
-                  <div style={{ fontSize: '0.9rem', fontWeight: '800', color: '#2563eb', marginBottom: '0.25rem' }}>
-                    {customerName}
-                  </div>
-                  <div style={{ fontSize: '0.8rem', color: '#334155' }}>📞 {customerPhone}</div>
-                  {customerEmail && <div style={{ fontSize: '0.75rem', color: '#64748b' }}>✉️ {customerEmail}</div>}
-                  {customerAddress && (
-                    <div style={{ fontSize: '0.75rem', color: '#475569', marginTop: '0.5rem', borderTop: '1px solid #e2e8f0', paddingTop: '0.4rem' }}>
-                      📍 {customerAddress}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* CARD 3: MARKETS & CURRENCY */}
-            <div className="card" style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1px solid #e2e8f0', padding: '1.25rem', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
-                <h4 style={{ fontSize: '0.95rem', fontWeight: '800', color: '#1e293b', margin: 0 }}>Markets</h4>
-                <Globe size={16} style={{ color: '#64748b' }} />
-              </div>
-
-              <div style={{ marginBottom: '0.75rem' }}>
-                <span style={{ fontSize: '0.8rem', backgroundColor: '#f1f5f9', color: '#1e293b', padding: '4px 10px', borderRadius: '12px', fontWeight: '700', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-                  🌐 {selectedMarket}
-                </span>
-              </div>
-
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label" style={{ fontSize: '0.75rem' }}>Currency</label>
-                <select className="form-input" value={selectedCurrency} onChange={(e) => setSelectedCurrency(e.target.value)} style={{ fontSize: '0.85rem' }}>
-                  <option value="Indian Rupee (INR ₹)">Indian Rupee (INR ₹)</option>
-                  <option value="US Dollar (USD $)">US Dollar (USD $)</option>
-                  <option value="Euro (EUR €)">Euro (EUR €)</option>
-                </select>
-              </div>
+              ))}
             </div>
 
             {/* CARD 4: TAGS */}
@@ -936,237 +809,6 @@ export default function Orders() {
           </div>
 
         </div>
-
-        {/* SHOPIFY-STYLE "NEW CUSTOMER" MODAL */}
-        {showNewCustomerModal && (
-          <div style={{
-            position: 'fixed',
-            top: 0, left: 0, right: 0, bottom: 0,
-            backgroundColor: 'rgba(15, 23, 42, 0.6)',
-            backdropFilter: 'blur(4px)',
-            zIndex: 1200,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '1.5rem'
-          }}>
-            <div className="card animate-fade-in" style={{
-              backgroundColor: '#ffffff',
-              maxWidth: '850px',
-              width: '100%',
-              maxHeight: '90vh',
-              borderRadius: '16px',
-              padding: 0,
-              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
-              display: 'flex',
-              flexDirection: 'column',
-              overflow: 'hidden'
-            }}>
-              
-              {/* Modal Header Bar */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '1.25rem 1.75rem', borderBottom: '1px solid #e2e8f0', backgroundColor: '#f8fafc' }}>
-                <h3 style={{ fontSize: '1.15rem', fontWeight: '800', color: '#1e293b', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <User size={20} style={{ color: '#2563eb' }} />
-                  New customer
-                </h3>
-                <button 
-                  type="button" 
-                  onClick={() => setShowNewCustomerModal(false)} 
-                  className="btn btn-outline btn-sm"
-                  style={{ fontSize: '0.8rem', fontWeight: '700' }}
-                >
-                  Close
-                </button>
-              </div>
-
-              {/* Modal Body: 2 Columns */}
-              <form onSubmit={handleCreateNewCustomerSubmit} style={{ flex: 1, overflowY: 'auto', padding: '1.75rem' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 280px', gap: '1.75rem', alignItems: 'start' }}>
-                  
-                  {/* Left Column: Customer Overview, Default Address, Tax Details */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-                    
-                    {/* Customer Overview */}
-                    <div style={{ border: '1px solid #e2e8f0', borderRadius: '10px', padding: '1.25rem', backgroundColor: '#ffffff' }}>
-                      <h4 style={{ fontSize: '0.95rem', fontWeight: '800', color: '#1e293b', marginBottom: '1rem', borderBottom: '1px solid #f1f5f9', paddingBottom: '0.5rem' }}>
-                        Customer overview
-                      </h4>
-
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
-                        <div className="form-group" style={{ marginBottom: 0 }}>
-                          <label className="form-label">First name *</label>
-                          <input 
-                            type="text" 
-                            className="form-input" 
-                            required 
-                            value={newCustFirstName} 
-                            onChange={(e) => setNewCustFirstName(e.target.value)} 
-                            placeholder="e.g. JINTO"
-                          />
-                        </div>
-                        <div className="form-group" style={{ marginBottom: 0 }}>
-                          <label className="form-label">Last name</label>
-                          <input 
-                            type="text" 
-                            className="form-input" 
-                            value={newCustLastName} 
-                            onChange={(e) => setNewCustLastName(e.target.value)} 
-                            placeholder="e.g. Luies"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="form-group" style={{ marginBottom: '1rem' }}>
-                        <label className="form-label">Language</label>
-                        <select className="form-input" value={newCustLanguage} onChange={(e) => setNewCustLanguage(e.target.value)}>
-                          <option value="English [Default]">English [Default]</option>
-                          <option value="Tamil">Tamil</option>
-                          <option value="Hindi">Hindi</option>
-                        </select>
-                        <span style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '2px', display: 'block' }}>
-                          This customer will receive notifications in this language.
-                        </span>
-                      </div>
-
-                      <div className="form-group" style={{ marginBottom: '1rem' }}>
-                        <label className="form-label">Email</label>
-                        <input 
-                          type="email" 
-                          className="form-input" 
-                          value={newCustEmail} 
-                          onChange={(e) => setNewCustEmail(e.target.value)} 
-                          placeholder="customer@example.com"
-                        />
-                      </div>
-
-                      <div className="form-group" style={{ marginBottom: '1.25rem' }}>
-                        <label className="form-label">Phone number *</label>
-                        <div style={{ display: 'flex', alignItems: 'center' }}>
-                          <span style={{ backgroundColor: '#f1f5f9', padding: '0.5rem 0.75rem', border: '1px solid #cbd5e1', borderRight: 'none', borderTopLeftRadius: '6px', borderBottomLeftRadius: '6px', fontSize: '0.85rem', fontWeight: '700' }}>
-                            🇮🇳 +91
-                          </span>
-                          <input 
-                            type="tel" 
-                            className="form-input" 
-                            required 
-                            value={newCustPhone} 
-                            onChange={(e) => setNewCustPhone(e.target.value)} 
-                            placeholder="9840123456"
-                            style={{ borderTopLeftRadius: 0, borderBottomLeftRadius: 0 }}
-                          />
-                        </div>
-                      </div>
-
-                      {/* Permission Checkboxes */}
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', fontSize: '0.8rem', color: '#64748b' }}>
-                        <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
-                          <input type="checkbox" checked={newCustAgreeEmail} onChange={(e) => setNewCustAgreeEmail(e.target.checked)} />
-                          <span>Customer agreed to receive marketing emails.</span>
-                        </label>
-                        <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
-                          <input type="checkbox" checked={newCustAgreeSms} onChange={(e) => setNewCustAgreeSms(e.target.checked)} />
-                          <span>Customer agreed to receive SMS marketing text messages.</span>
-                        </label>
-                        <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
-                          <input type="checkbox" checked={newCustAgreeWhatsapp} onChange={(e) => setNewCustAgreeWhatsapp(e.target.checked)} />
-                          <span>Customer agreed to receive WhatsApp marketing messages.</span>
-                        </label>
-                      </div>
-                    </div>
-
-                    {/* Default Address */}
-                    <div style={{ border: '1px solid #e2e8f0', borderRadius: '10px', padding: '1.25rem', backgroundColor: '#ffffff' }}>
-                      <h4 style={{ fontSize: '0.95rem', fontWeight: '800', color: '#1e293b', marginBottom: '0.5rem' }}>
-                        Default address
-                      </h4>
-                      <p style={{ fontSize: '0.75rem', color: '#64748b', margin: '0 0 1rem' }}>The primary address of this customer</p>
-
-                      <div className="form-group" style={{ marginBottom: '0.75rem' }}>
-                        <label className="form-label">Address Line 1</label>
-                        <input 
-                          type="text" 
-                          className="form-input" 
-                          value={newCustAddressLine1} 
-                          onChange={(e) => setNewCustAddressLine1(e.target.value)} 
-                          placeholder="House No, Street, Area"
-                        />
-                      </div>
-
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-                        <div className="form-group" style={{ marginBottom: 0 }}>
-                          <label className="form-label">City</label>
-                          <input type="text" className="form-input" value={newCustCity} onChange={(e) => setNewCustCity(e.target.value)} />
-                        </div>
-                        <div className="form-group" style={{ marginBottom: 0 }}>
-                          <label className="form-label">Pincode</label>
-                          <input type="text" className="form-input" value={newCustPincode} onChange={(e) => setNewCustPincode(e.target.value)} />
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Tax details */}
-                    <div style={{ border: '1px solid #e2e8f0', borderRadius: '10px', padding: '1.25rem', backgroundColor: '#ffffff' }}>
-                      <h4 style={{ fontSize: '0.95rem', fontWeight: '800', color: '#1e293b', marginBottom: '0.75rem' }}>
-                        Tax details
-                      </h4>
-                      <div className="form-group" style={{ marginBottom: 0 }}>
-                        <label className="form-label">Tax settings</label>
-                        <select className="form-input" style={{ fontSize: '0.85rem' }}>
-                          <option value="collect">Collect tax</option>
-                          <option value="exempt">Tax exempt</option>
-                        </select>
-                      </div>
-                    </div>
-
-                  </div>
-
-                  {/* Right Column: Private Notes & Tags */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-                    
-                    <div style={{ border: '1px solid #e2e8f0', borderRadius: '10px', padding: '1.25rem', backgroundColor: '#ffffff' }}>
-                      <h4 style={{ fontSize: '0.95rem', fontWeight: '800', color: '#1e293b', marginBottom: '0.5rem' }}>Notes</h4>
-                      <p style={{ fontSize: '0.75rem', color: '#64748b', margin: '0 0 0.75rem' }}>
-                        Notes are private and won't be shared with the customer.
-                      </p>
-                      <textarea 
-                        className="form-input" 
-                        value={newCustNotes} 
-                        onChange={(e) => setNewCustNotes(e.target.value)} 
-                        placeholder="Add private staff notes..."
-                        style={{ minHeight: '80px', fontSize: '0.85rem' }}
-                      />
-                    </div>
-
-                    <div style={{ border: '1px solid #e2e8f0', borderRadius: '10px', padding: '1.25rem', backgroundColor: '#ffffff' }}>
-                      <h4 style={{ fontSize: '0.95rem', fontWeight: '800', color: '#1e293b', marginBottom: '0.75rem' }}>Tags</h4>
-                      <input 
-                        type="text" 
-                        className="form-input" 
-                        value={newCustTags} 
-                        onChange={(e) => setNewCustTags(e.target.value)} 
-                        placeholder="e.g. VIP, clinic, regular"
-                        style={{ fontSize: '0.85rem' }}
-                      />
-                    </div>
-
-                  </div>
-
-                </div>
-
-                {/* Footer buttons */}
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1.5rem', borderTop: '1px solid #e2e8f0', paddingTop: '1rem' }}>
-                  <button type="button" className="btn btn-outline" onClick={() => setShowNewCustomerModal(false)}>
-                    Cancel
-                  </button>
-                  <button type="submit" className="btn btn-primary" style={{ padding: '0.65rem 1.5rem', fontWeight: '700' }}>
-                    Save Customer
-                  </button>
-                </div>
-              </form>
-
-            </div>
-          </div>
-        )}
 
         {/* SHOPIFY-STYLE "SELECT PRODUCTS" MULTI-SELECTION MODAL */}
         {showProductPickerModal && (
@@ -1291,7 +933,7 @@ export default function Orders() {
                             </td>
                             <td style={{ padding: '0.75rem 0.5rem' }}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                                <img src={p.image} alt={p.title} style={{ width: '40px', height: '40px', objectFit: 'cover', borderRadius: '6px', backgroundColor: '#f1f5f9' }} />
+                                <img src={p.image || undefined} alt={p.title} style={{ width: '40px', height: '40px', objectFit: 'cover', borderRadius: '6px', backgroundColor: '#f1f5f9' }} />
                                 <div>
                                   <div style={{ fontWeight: '700', color: '#1e293b', lineHeight: '1.3' }}>{p.title}</div>
                                   <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '2px' }}>{p.category}</div>
@@ -1302,7 +944,7 @@ export default function Orders() {
                               {p.stock !== undefined ? p.stock : 20}
                             </td>
                             <td style={{ padding: '0.75rem 0.5rem', textAlign: 'right', fontWeight: '800', color: '#1e293b' }}>
-                              ₹{p.price.toLocaleString('en-IN')}.00 INR
+                              ₹{Number(p.price || 0).toLocaleString("en-IN")}
                             </td>
                           </tr>
                         );
@@ -1439,7 +1081,7 @@ export default function Orders() {
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: selectedOrder ? '1fr 420px' : '1fr', gap: '2rem', alignItems: 'start' }}>
+      <div className={`admin-split ${selectedOrder ? 'has-side' : ''}`} style={{ '--side': '420px' }}>
         
         {/* Left Side: Order Listing Grid */}
         <div className="card" style={{ padding: '1.25rem' }}>
@@ -1461,9 +1103,8 @@ export default function Orders() {
             <select className="form-input" style={{ width: '180px' }} value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
               <option value="All">All Statuses</option>
               <option value="pending">Pending</option>
-              <option value="fulfilled">Fulfilled</option>
               <option value="shipped">Shipped</option>
-              <option value="delivered">Delivered</option>
+              <option value="fulfilled">Delivered</option>
               <option value="awaiting_payment">Awaiting payment</option>
               <option value="cancelled">Cancelled</option>
             </select>
@@ -1518,14 +1159,14 @@ export default function Orders() {
                           {order.orderType === 'rental' ? 'Rental' : 'Buy'}
                         </span>
                       </td>
-                      <td style={{ padding: '0.75rem', fontWeight: '700' }}>₹{order.total.toLocaleString('en-IN')}</td>
+                      <td style={{ padding: '0.75rem', fontWeight: '700' }}>₹{Number(order.total || 0).toLocaleString('en-IN')}</td>
                       <td style={{ padding: '0.75rem' }}>
                         <span style={{
                           fontSize: '0.75rem',
                           fontWeight: '600',
                           color: order.paymentStatus === 'paid' ? 'hsl(var(--success))' : 'hsl(var(--warning))'
                         }}>
-                          {order.paymentStatus.toUpperCase()} ({order.paymentMethod.toUpperCase()})
+                          {paymentLabel(order)} ({METHOD_NAMES[order.paymentMethod] || order.paymentMethod})
                         </span>
                       </td>
                       <td style={{ padding: '0.75rem' }}>
@@ -1534,7 +1175,7 @@ export default function Orders() {
                           order.status === 'shipped' ? 'badge-accent' :
                           order.status === 'delivered' ? 'badge-primary' : 'badge-warning'
                         }`}>
-                          {order.status}
+                          {STATUS_NAMES[order.status] || order.status}
                         </span>
                       </td>
                       <td style={{ padding: '0.75rem', textAlign: 'right' }}>
@@ -1557,7 +1198,7 @@ export default function Orders() {
 
         {/* Right Side Drawer: Detailed Fulfillment / Label Print */}
         {selectedOrder && (
-          <aside className="card animate-fade-in" style={{ padding: '1.5rem', border: '2px solid hsl(var(--primary))' }}>
+          <aside ref={panel} className="card animate-fade-in" style={{ padding: '1.5rem', border: '2px solid hsl(var(--primary))' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderBottom: '1px solid hsl(var(--border))', paddingBottom: '0.75rem' }}>
               <div>
                 <h3 style={{ fontSize: '1.1rem', fontWeight: '800' }}>Order Details #{selectedOrder.id}</h3>
@@ -1571,10 +1212,10 @@ export default function Orders() {
               <div style={{ fontWeight: '700', color: 'hsl(var(--primary))', marginBottom: '0.25rem' }}>CUSTOMER & DELIVERY ADDRESS</div>
               <div><strong>Name:</strong> {selectedOrder.customerName}</div>
               <div><strong>Phone:</strong> {selectedOrder.customerPhone}</div>
-              <div><strong>Email:</strong> {selectedOrder.customerEmail}</div>
+              {selectedOrder.customerEmail && <div><strong>Email:</strong> {selectedOrder.customerEmail}</div>}
               <div style={{ marginTop: '0.5rem', backgroundColor: 'hsl(var(--secondary))', padding: '0.5rem', borderRadius: '6px', fontSize: '0.8rem' }}>
                 <div><strong>Shipping Address:</strong></div>
-                <div>{selectedOrder.shippingAddress.address}, {selectedOrder.shippingAddress.city} - {selectedOrder.shippingAddress.pincode}</div>
+                <div>{[selectedOrder.shippingAddress?.address, selectedOrder.shippingAddress?.city, selectedOrder.shippingAddress?.pincode].filter(Boolean).join(', ') || 'No address given'}</div>
               </div>
             </div>
 
@@ -1594,8 +1235,10 @@ export default function Orders() {
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '0.5rem', fontWeight: '800', fontSize: '0.95rem' }}>
                 <span>Total Amount:</span>
-                <span>₹{selectedOrder.total.toLocaleString('en-IN')}</span>
+                <span>₹{Number(selectedOrder.total || 0).toLocaleString('en-IN')}</span>
               </div>
+              <div style={{ marginTop: '0.35rem' }}>Payment: <strong>{paymentLabel(selectedOrder)}</strong>{selectedOrder.refundedPaise > 0 && ` (₹${(selectedOrder.refundedPaise / 100).toLocaleString('en-IN')} refunded)`}</div>
+              {selectedOrder.notes && <div style={{ marginTop: '0.35rem' }}>Notes: {selectedOrder.notes}</div>}
             </div>
 
             {/* Quick Actions */}
@@ -1608,23 +1251,29 @@ export default function Orders() {
                 <FileSpreadsheet size={14} /> Print 1-Click B2B Tax Invoice
               </button>
 
+              {selectedOrder.paymentStatus === 'pending' && selectedOrder.status !== 'cancelled' && (
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => handleMarkPaid(selectedOrder)}>
+                  <Check size={14} aria-hidden="true" /> Mark as paid
+                </button>
+              )}
+
               <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem' }}>
-                {!['fulfilled', 'cancelled'].includes(selectedOrder.status) && (
+                {!['fulfilled', 'delivered', 'cancelled', 'awaiting_payment'].includes(selectedOrder.status) && (
                   <button 
                     className="btn btn-accent btn-sm" 
-                    onClick={() => updateOrderStatus(selectedOrder.id, 'fulfilled')}
+                    onClick={() => handleStatus(selectedOrder, 'fulfilled')}
                     style={{ flex: 1 }}
                   >
-                    Mark Fulfilled
+                    Mark as delivered
                   </button>
                 )}
-                {!['shipped', 'cancelled'].includes(selectedOrder.status) && (
+                {!['shipped', 'fulfilled', 'delivered', 'cancelled', 'awaiting_payment'].includes(selectedOrder.status) && (
                   <button 
                     className="btn btn-secondary btn-sm" 
-                    onClick={() => updateOrderStatus(selectedOrder.id, 'shipped')}
+                    onClick={() => handleStatus(selectedOrder, 'shipped')}
                     style={{ flex: 1 }}
                   >
-                    Mark Shipped
+                    Mark as shipped
                   </button>
                 )}
               </div>
@@ -1637,8 +1286,8 @@ export default function Orders() {
 
             <OrderWhatsAppPanel order={selectedOrder} />
 
-            {/* Issue Refund Form */}
-            <div style={{ borderTop: '1px solid hsl(var(--border))', paddingTop: '1rem' }}>
+            {/* Issue Refund Form: only when there is money to give back */}
+            {['paid', 'partially_refunded'].includes(selectedOrder.paymentStatus) && <div style={{ borderTop: '1px solid hsl(var(--border))', paddingTop: '1rem' }}>
               <div style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))', fontWeight: '700', marginBottom: '0.5rem' }}>ISSUE REFUNDS</div>
               <form onSubmit={handleProcessRefund} style={{ display: 'flex', gap: '0.5rem' }}>
                 <input
@@ -1651,13 +1300,13 @@ export default function Orders() {
                 />
                 <button className="btn btn-ghost" disabled={isRefunding} style={{ padding: '0.35rem 0.75rem', color: 'hsl(var(--destructive))', fontSize: '0.8rem', border: '1px solid hsl(var(--border))' }}>{isRefunding ? 'Refunding…' : 'Refund'}</button>
               </form>
-            </div>
+            </div>}
 
             {/* Timeline Logs */}
             <div style={{ borderTop: '1px solid hsl(var(--border))', marginTop: '1.25rem', paddingTop: '1rem' }}>
               <div style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))', fontWeight: '700', marginBottom: '0.5rem' }}>ORDER ACTIVITY TIMELINE</div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', maxHeight: '120px', overflowY: 'auto' }}>
-                {selectedOrder.timeline.map((log, i) => (
+                {(selectedOrder.timeline || []).map((log, i) => (
                   <div key={i} style={{ fontSize: '0.7rem', borderLeft: '2px solid hsl(var(--primary))', paddingLeft: '0.5rem', marginLeft: '0.25rem' }}>
                     <span style={{ color: 'hsl(var(--text-muted))', display: 'block' }}>{log.time}</span>
                     <span>{log.text}</span>

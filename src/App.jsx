@@ -16,20 +16,16 @@ import { parsePath, pathFor, findProductBySlug, findCategoryBySlug, LEGAL_PAGES 
 
 // Admin pages load on demand, so shoppers never download them
 import RoleAccessWrapper from './components/Admin/RoleAccessWrapper';
+import { SCREEN_ROLES, canOpen } from './adminAccess';
 
-import { 
-  ShieldCheck, LayoutDashboard, ShoppingBag, FolderHeart, 
-  Users, TicketPercent, Globe, Award, HelpCircle, ShieldAlert,
-  BookOpen, ArrowLeft, Settings, LogOut, Plus,
-  Eye, Monitor, Smartphone, ExternalLink
-} from 'lucide-react';
+import { ShieldCheck, LayoutDashboard, ShoppingBag, FolderHeart, Users, TicketPercent, Award, BookOpen, Settings, LogOut, Eye, Monitor, Smartphone, ExternalLink, LayoutGrid, PhoneCall } from 'lucide-react';
 
 const Dashboard = lazy(() => import('./components/Admin/Dashboard'));
 const Orders = lazy(() => import('./components/Admin/Orders'));
 const Products = lazy(() => import('./components/Admin/Products'));
 const Customers = lazy(() => import('./components/Admin/Customers'));
 const OnlineStore = lazy(() => import('./components/Admin/OnlineStore'));
-const MarketingAnalytics = lazy(() => import('./components/Admin/MarketingAnalytics'));
+const Leads = lazy(() => import('./components/Admin/Leads'));
 const Discounts = lazy(() => import('./components/Admin/Discounts'));
 const StoreSettings = lazy(() => import('./components/Admin/StoreSettings'));
 const ContentCMS = lazy(() => import('./components/Admin/ContentCMS'));
@@ -41,7 +37,7 @@ const AdminLoading = () => (
 );
 
 function AppContent() {
-  const { layout, storeSettings, userRole, orders, storeProducts: products, catalogSettled, trackPageView, authUser, authLoading, staffRecordLoading, isStaff, signOutStaff } = useContext(AppContext);
+  const { layout, storeSettings, userRole, orders, leads, storeProducts: products, catalogSettled, authUser, authLoading, staffRecordLoading, isStaff, signOutStaff } = useContext(AppContext);
   
   // Live Storefront Preview Modal State
   const [showLivePreviewModal, setShowLivePreviewModal] = useState(false);
@@ -210,21 +206,7 @@ function AppContent() {
     }
   }, [viewMode, activeTab, selectedProductId, currentCategory, trackOrderId, legalPage, products, layout, pendingProductSlug, pendingCollectionSlug]);
   const [isCartOpen, setIsCartOpen] = useState(false);
-  const [isProductsMenuOpen, setIsProductsMenuOpen] = useState(true);
-
-  // Track page views dynamically (works for existing & newly created pages)
-  React.useEffect(() => {
-    if (viewMode === 'storefront') {
-      if (activeTab === 'catalog' && selectedProductId) {
-        trackPageView?.('pdp', 'Product Details (PDP)', window.location.pathname);
-      } else {
-        const tabInfo = layout.navigationTabs?.find(t => t.id === activeTab);
-        const pageName = tabInfo ? tabInfo.label : (activeTab.charAt(0).toUpperCase() + activeTab.slice(1) + ' Page');
-        const pagePath = `/${activeTab.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
-        trackPageView?.(activeTab, pageName, pagePath);
-      }
-    }
-  }, [activeTab, selectedProductId, viewMode, layout.navigationTabs]);
+  const [newOrder, setNewOrder] = useState(null); // { customer }: open Orders on a new order
 
   // Listen for openLivePreviewModal event from anywhere in Admin
   React.useEffect(() => {
@@ -419,7 +401,7 @@ function AppContent() {
         ) : (
           <>
             {/* Admin Mode Top Header */}
-            <div className="system-banner" style={{ backgroundColor: '#1e293b', borderBottom: '1px solid #475569' }}>
+            <div className="system-banner admin-banner" style={{ backgroundColor: '#1e293b', borderBottom: '1px solid #475569' }}>
               <div className="mode-indicator">
                 <span style={{ display: 'inline-block', backgroundColor: 'hsl(var(--primary))', color: 'white', borderRadius: '4px', padding: '2px 4px', fontWeight: 'bold', fontSize: '0.7rem' }}>ADMIN</span>
                 <span>{layout?.logoText || storeSettings?.storeName || 'Health Care'} Control Panel</span>
@@ -473,161 +455,29 @@ function AppContent() {
                 <span style={{ fontWeight: '800', fontSize: '1rem' }}>{layout?.logoText || storeSettings?.storeName || 'Health Care'} Admin Suite</span>
               </div>
 
-              {/* Home */}
-              <button
-                className={`admin-sidebar-link ${activeAdminTab === 'dashboard' ? 'active' : ''}`}
-                onClick={() => setActiveAdminTab('dashboard')}
-              >
-                <LayoutDashboard size={18} />
-                <span>Home</span>
-              </button>
-
-              {/* Orders with Badge count */}
-              <button
-                className={`admin-sidebar-link ${activeAdminTab === 'orders' ? 'active' : ''}`}
-                onClick={() => setActiveAdminTab('orders')}
-                style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center' }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                  <ShoppingBag size={18} />
-                  <span>Orders</span>
-                </div>
-                <span style={{ 
-                  backgroundColor: '#cbd5e1', 
-                  color: '#1e293b', 
-                  fontSize: '0.7rem', 
-                  padding: '2px 6px', 
-                  borderRadius: '10px', 
-                  fontWeight: '700' 
-                }}>
-                  {orders ? orders.length : 0}
-                </span>
-              </button>
-
-              {/* Products Item with Sub-Menus */}
-              <button
-                className={`admin-sidebar-link ${['products', 'collections'].includes(activeAdminTab) ? 'active' : ''}`}
-                onClick={() => {
-                  setIsProductsMenuOpen(!isProductsMenuOpen);
-                  setActiveAdminTab('products');
-                }}
-                style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center' }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                  <FolderHeart size={18} />
-                  <span>Products</span>
-                </div>
-                <span style={{ fontSize: '0.75rem', opacity: 0.6 }}>
-                  {isProductsMenuOpen ? '▼' : '▶'}
-                </span>
-              </button>
-
-              {/* Products Submenus Indented */}
-              {isProductsMenuOpen && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', paddingLeft: '1.5rem', marginTop: '0.2rem', marginBottom: '0.4rem' }}>
-                  {[
-                    { id: 'collections', label: 'Collections' },
-                    { id: 'products', label: 'Inventory' }
-                  ].map(sub => (
-                    <button
-                      key={sub.id}
-                      onClick={() => setActiveAdminTab(sub.id)}
-                      style={{
-                        padding: '0.4rem 0.75rem',
-                        fontSize: '0.8rem',
-                        fontWeight: activeAdminTab === sub.id ? '700' : '500',
-                        color: activeAdminTab === sub.id ? 'hsl(var(--primary))' : 'hsl(var(--text-muted))',
-                        textAlign: 'left',
-                        borderRadius: '4px',
-                        backgroundColor: activeAdminTab === sub.id ? 'hsl(var(--secondary) / 0.5)' : 'transparent',
-                        transition: 'all var(--transition-fast)'
-                      }}
-                    >
-                      • {sub.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {/* Customers */}
-              <button
-                className={`admin-sidebar-link ${activeAdminTab === 'customers' ? 'active' : ''}`}
-                onClick={() => setActiveAdminTab('customers')}
-              >
-                <Users size={18} />
-                <span>Customers</span>
-              </button>
-
-              {/* Growth */}
-              <button
-                className={`admin-sidebar-link ${activeAdminTab === 'marketing' ? 'active' : ''}`}
-                onClick={() => setActiveAdminTab('marketing')}
-              >
-                <Globe size={18} />
-                <span>Growth</span>
-              </button>
-
-              {/* Discounts */}
-              <button
-                className={`admin-sidebar-link ${activeAdminTab === 'discounts' ? 'active' : ''}`}
-                onClick={() => setActiveAdminTab('discounts')}
-              >
-                <TicketPercent size={18} />
-                <span>Discounts</span>
-              </button>
-
-              {/* Content */}
-              <button
-                className={`admin-sidebar-link ${activeAdminTab === 'content' ? 'active' : ''}`}
-                onClick={() => setActiveAdminTab('content')}
-              >
-                <BookOpen size={18} />
-                <span>Content</span>
-              </button>
-
-              {/* Analytics */}
-              <button
-                className={`admin-sidebar-link ${activeAdminTab === 'analytics' ? 'active' : ''}`}
-                onClick={() => setActiveAdminTab('analytics')}
-              >
-                <LayoutDashboard size={18} />
-                <span>Analytics</span>
-              </button>
-
-              {/* Sales Channels Segment Header */}
-              <div style={{ 
-                fontSize: '0.75rem', 
-                color: 'hsl(var(--text-muted))', 
-                fontWeight: '700', 
-                padding: '0.75rem 0.5rem 0.25rem',
-                textTransform: 'uppercase',
-                borderTop: '1px solid hsl(var(--border))',
-                marginTop: '0.5rem',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between'
-              }}>
-                <span>Sales channels</span>
-                <span>›</span>
-              </div>
-
-              {/* Online Store */}
-              <button
-                className={`admin-sidebar-link ${activeAdminTab === 'storefront' ? 'active' : ''}`}
-                onClick={() => setActiveAdminTab('storefront')}
-              >
-                <Award size={18} />
-                <span>Online Store</span>
-              </button>
-
-              {/* Store Settings */}
-              <button
-                className={`admin-sidebar-link ${activeAdminTab === 'settings' ? 'active' : ''}`}
-                onClick={() => setActiveAdminTab('settings')}
-              >
-                <Settings size={18} />
-                <span>Settings</span>
-              </button>
+              {[
+                { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
+                { id: 'orders', label: 'Orders', icon: ShoppingBag, count: orders.length },
+                { id: 'leads', label: 'Callbacks', icon: PhoneCall, count: leads.filter(l => (l.status || 'new') === 'new').length },
+                { id: 'customers', label: 'Customers', icon: Users },
+                { id: 'products', label: 'Products', icon: FolderHeart },
+                { id: 'collections', label: 'Collections', icon: LayoutGrid },
+                { id: 'discounts', label: 'Discounts', icon: TicketPercent },
+                { id: 'content', label: 'Content', icon: BookOpen },
+                { id: 'storefront', label: 'Online Store', icon: Award },
+                { id: 'settings', label: 'Settings', icon: Settings }
+              ].filter(screen => canOpen(screen.id, userRole)).map(({ id, label, icon: Icon, count }) => (
+                <button
+                  key={id}
+                  className={`admin-sidebar-link ${activeAdminTab === id ? 'active' : ''}`}
+                  aria-current={activeAdminTab === id ? 'page' : undefined}
+                  onClick={() => setActiveAdminTab(id)}
+                >
+                  <Icon size={18} aria-hidden="true" />
+                  <span>{label}</span>
+                  {count > 0 && <span style={{ marginLeft: 'auto', backgroundColor: '#cbd5e1', color: '#1e293b', fontSize: '0.7rem', padding: '2px 6px', borderRadius: '10px', fontWeight: '700' }}>{count}</span>}
+                </button>
+              ))}
             </aside>
 
             {/* Inner Content Grid */}
@@ -635,58 +485,17 @@ function AppContent() {
               <Suspense fallback={<AdminLoading />}>
                   {activeAdminTab === 'dashboard' && <Dashboard setActiveAdminTab={setActiveAdminTab} />}
                   
-                  {activeAdminTab === 'orders' && (
-                    <RoleAccessWrapper allowedRoles={['Super Admin', 'Order/Support Agent']} currentRole={userRole}>
-                      <Orders />
-                    </RoleAccessWrapper>
-                  )}
-
-                  {activeAdminTab === 'products' && (
-                    <RoleAccessWrapper allowedRoles={['Super Admin', 'Store/Catalog Manager']} currentRole={userRole}>
-                      <Products />
-                    </RoleAccessWrapper>
-                  )}
-
-                  {activeAdminTab === 'collections' && (
-                    <RoleAccessWrapper allowedRoles={['Super Admin', 'Store/Catalog Manager']} currentRole={userRole}>
-                      <CollectionsManager />
-                    </RoleAccessWrapper>
-                  )}
-
-                  {activeAdminTab === 'customers' && (
-                    <RoleAccessWrapper allowedRoles={['Super Admin', 'Order/Support Agent']} currentRole={userRole}>
-                      <Customers />
-                    </RoleAccessWrapper>
-                  )}
-
-                  {(activeAdminTab === 'analytics' || activeAdminTab === 'marketing') && (
-                    <RoleAccessWrapper allowedRoles={['Super Admin', 'Marketing Manager']} currentRole={userRole}>
-                      <MarketingAnalytics />
-                    </RoleAccessWrapper>
-                  )}
-
-                  {activeAdminTab === 'discounts' && (
-                    <RoleAccessWrapper allowedRoles={['Super Admin', 'Marketing Manager']} currentRole={userRole}>
-                      <Discounts />
-                    </RoleAccessWrapper>
-                  )}
-
-                  {activeAdminTab === 'content' && (
-                    <RoleAccessWrapper allowedRoles={['Super Admin', 'Store/Catalog Manager', 'Content Editor']} currentRole={userRole}>
-                      <ContentCMS setActiveAdminTab={setActiveAdminTab} />
-                    </RoleAccessWrapper>
-                  )}
-
-                  {activeAdminTab === 'storefront' && (
-                    <RoleAccessWrapper allowedRoles={['Super Admin', 'Store/Catalog Manager', 'Content Editor']} currentRole={userRole}>
-                      <OnlineStore setActiveAdminTab={setActiveAdminTab} />
-                    </RoleAccessWrapper>
-                  )}
-
-
-                  {activeAdminTab === 'settings' && (
-                    <RoleAccessWrapper allowedRoles={['Super Admin']} currentRole={userRole}>
-                      <StoreSettings />
+                  {activeAdminTab !== 'dashboard' && (
+                    <RoleAccessWrapper allowedRoles={SCREEN_ROLES[activeAdminTab] || []} currentRole={userRole}>
+                      {activeAdminTab === 'orders' && <Orders startWith={newOrder} onStarted={() => setNewOrder(null)} />}
+                      {activeAdminTab === 'leads' && <Leads />}
+                      {activeAdminTab === 'customers' && <Customers onNewOrder={(customer) => { setNewOrder({ customer }); setActiveAdminTab('orders'); }} />}
+                      {activeAdminTab === 'products' && <Products />}
+                      {activeAdminTab === 'collections' && <CollectionsManager />}
+                      {activeAdminTab === 'discounts' && <Discounts />}
+                      {activeAdminTab === 'content' && <ContentCMS setActiveAdminTab={setActiveAdminTab} />}
+                      {activeAdminTab === 'storefront' && <OnlineStore setActiveAdminTab={setActiveAdminTab} />}
+                      {activeAdminTab === 'settings' && <StoreSettings />}
                     </RoleAccessWrapper>
                   )}
               </Suspense>

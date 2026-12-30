@@ -624,10 +624,88 @@ input:checked + .toggle-slider:before {
   color: hsl(var(--secondary-foreground));
 }
 
+/* A list with a panel beside it; on smaller screens the panel goes above the list */
+.admin-split,
+.admin-form-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2rem;
+  align-items: start;
+}
+
+.admin-split.has-side {
+  grid-template-columns: minmax(0, 1fr) var(--side);
+}
+
+.admin-form-split {
+  grid-template-columns: minmax(0, 1fr) 340px;
+}
+
+@media (max-width: 1500px) {
+  .admin-split.has-side {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-split.has-side > :last-child {
+    order: -1;
+  }
+}
+
+@media (max-width: 900px) {
+  .admin-form-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .admin-content {
+  min-width: 0;
   padding: 2rem;
   overflow-y: auto;
   max-height: calc(100vh - 35px);
+}
+
+/* Admin on a phone: the menu becomes a strip above the page */
+@media (max-width: 800px) {
+  .admin-layout {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+  }
+
+  .admin-sidebar {
+    flex-direction: row;
+    overflow-x: auto;
+    padding: 0.5rem;
+    border-right: 0;
+    border-bottom: 1px solid hsl(var(--border));
+  }
+
+  .admin-sidebar > :first-child {
+    display: none !important;
+  }
+
+  .admin-sidebar-link {
+    flex-shrink: 0;
+  }
+
+  .admin-content {
+    padding: 1rem;
+    max-height: none;
+  }
+
+  /* Forms and cards laid out side by side go below each other */
+  .admin-content [style*="grid-template-columns"] {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .admin-content .card [style*="space-between"] {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .admin-banner,
+  .admin-banner > div {
+    flex-wrap: wrap;
+  }
 }
 
 /* Search suggestions box */

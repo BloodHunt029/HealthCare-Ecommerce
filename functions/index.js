@@ -278,7 +278,26 @@ async function requireOrderStaff(request, refusal) {
   return token.email;
 }
 
-// cancelOrder: cancels a confirmed storefront order and returns its stock
+// confirmManualOrder: an order staff entered takes its stock and gets an invoice number, like an online one
+export const confirmManualOrder = onCall({ ...appCheckOptions }, async (request) => {
+  try {
+    const by = await requireOrderStaff(request, 'Your role cannot create orders.');
+    const orderId = String(request.data?.orderId || '');
+    if (!/^[A-Za-z0-9-]{3,60}$/.test(orderId)) throw new HttpsError('invalid-argument', 'Missing order number.');
+    const snap = await db.collection(ORDERS).doc(orderId).get();
+    if (!snap.exists) throw new HttpsError('failed-precondition', 'Order not found.');
+    const order = snap.data();
+    if (order.source !== 'admin' || order.status === 'cancelled') throw new HttpsError('failed-precondition', 'Only an order entered by staff can be confirmed here.');
+    const { order: confirmed } = await finalizeOrder(db, orderId, {
+      paymentStatus: order.paymentStatus, status: order.status, timelineText: `Order entered by ${by}. Stock updated.`
+    });
+    return { invoiceNumber: confirmed.invoiceNumber };
+  } catch (err) {
+    throw toHttpsError(err);
+  }
+});
+
+// cancelOrder: cancels a confirmed order and returns its stock
 export const cancelOrder = onCall({ ...appCheckOptions }, async (request) => {
   try {
     const by = await requireOrderStaff(request, 'Your role cannot cancel orders.');
@@ -341,11 +360,11 @@ export const refundRazorpayPayment = onCall({ secrets: [RAZORPAY_KEY_SECRET], ..
 
     return { refundId: refund.id, amount: amountPaise / 100, paymentStatus };
   } catch (err) {
-    if (err?.razorpay) {
-      logger.error('Razorpay refund failed', err.message);
-      throw new HttpsError('failed-precondition', `Razorpay refused the refund: ${err.razorpay.description || err.message}`);
-    }
-    throw toHttpsError(err);
+    if (err instanceof HttpsError) throw err;
+    logger.error('Razorpay refund failed', err.message);
+    throw new HttpsError('failed-precondition', err.status
+      ? `Razorpay refused the refund: ${err.razorpay?.description || `error ${err.status}`}`
+      : 'The refund was not confirmed. Check this payment in your Razorpay dashboard before you try again.');
   }
 });
 

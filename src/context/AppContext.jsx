@@ -1,87 +1,18 @@
 import React, { createContext, useState, useEffect, useMemo, useRef } from 'react';
-import { buildOrderMessage, whatsappLink, whatsappNumber } from '../whatsappMessages';
-import { db, auth, serverTimestamp, deleteField, doc, setDoc, getDoc, getDocs, getDocsFromServer, writeBatch, onSnapshot, collection, deleteDoc, onIdTokenChanged, signOut, query, where } from '../config/firebase';
+import { canOpen } from '../adminAccess';
+import { cleanCustomer, withCustomer, withOrder } from '../customers';
+import { newProductFromCsv } from '../productCsv';
+import { istDate, istStamp } from '../time';
+import { db, auth, serverTimestamp, deleteField, doc, setDoc, getDoc, getDocs, getDocsFromServer, arrayUnion, runTransaction, callFunction, writeBatch, onSnapshot, collection, deleteDoc, onIdTokenChanged, signOut, query, where } from '../config/firebase';
 import { PUBLISHED_STATUS, isPublished, withoutCost, deduplicateProducts, applyChanges, allCopyIds } from '../catalog';
 import { withStoreName, withProductBrand } from '../storeName';
 import { applyDocs, changedSince, clearCopies, isUsable, readCopy, saveCopy } from '../staffCatalog';
 import { changedFields, layoutFromSettings } from '../storeSettings';
-import { CheckCircle2, AlertTriangle, X, Info, HelpCircle } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, X, Info } from 'lucide-react';
 
 export const AppContext = createContext();
 
-// Dynamic Sample Data
-const initialCustomers = [
-  { id: 'c1', name: 'JINTO Luies aj', email: 'jinto@gmail.com', phone: '+91 99959 72384', location: 'Chennai, TN', ordersCount: 4, totalSpent: 62500, tags: ['Regular Buyer', 'VIP'] },
-  { id: 'c2', name: 'Muthukumarappan D', email: 'muthu@gmail.com', phone: '+91 80124 84422', location: 'Coimbatore, TN', ordersCount: 2, totalSpent: 18400, tags: ['Rental Client'] },
-  { id: 'c3', name: 'Reena Kumari', email: 'reena@gmail.com', phone: '+91 99409 55150', location: 'Chennai, TN', ordersCount: 1, totalSpent: 4850, tags: ['New Customer'] },
-  { id: 'c4', name: 'Ullas Agrawal', email: 'ullas.agrawal@gknaerospace.com', phone: '+91 91089 53426', location: 'Bengaluru, KA', ordersCount: 3, totalSpent: 89000, tags: ['Corporate B2B', 'VIP'] }
-];
-
-const initialOrders = [
-  {
-    id: 'AC-1001',
-    date: '2026-07-14',
-    customerName: 'JINTO Luies aj',
-    customerEmail: 'jinto@gmail.com',
-    customerPhone: '+91 99959 72384',
-    items: [
-      { id: 'p1', title: 'Premium Electric Hospital Bed (5 Function)', qty: 1, price: 48500, type: 'buy' }
-    ],
-    subtotal: 48500,
-    depositTotal: 0,
-    discountAmount: 0,
-    shippingFee: 0,
-    total: 48500,
-    paymentMethod: 'razorpay',
-    paymentStatus: 'paid',
-    razorpayPaymentId: 'pay_Nz94k80123Xy',
-    status: 'shipped',
-    shippingAddress: {
-      name: 'JINTO Luies aj',
-      phone: '+91 99959 72384',
-      address: '14 Mount Poonamallee High Rd',
-      city: 'Chennai',
-      pincode: '600089'
-    },
-    orderType: 'buy',
-    timeline: [
-      { time: '2026-07-14 10:30', text: 'Order placed & payment confirmed via Razorpay.' },
-      { time: '2026-07-14 14:00', text: 'Packed & dispatched via Express Cargo Courier.' }
-    ]
-  },
-  {
-    id: 'AC-1002',
-    date: '2026-07-15',
-    customerName: 'Muthukumarappan D',
-    customerEmail: 'muthu@gmail.com',
-    customerPhone: '+91 80124 84422',
-    items: [
-      { id: 'p2', title: 'Ergonomic Lightweight Folding Wheelchair', qty: 1, price: 12400, type: 'buy' }
-    ],
-    subtotal: 12400,
-    depositTotal: 0,
-    discountAmount: 400,
-    shippingFee: 0,
-    total: 12000,
-    paymentMethod: 'paypal',
-    paymentStatus: 'paid',
-    paypalTransactionId: 'PAYID-M984012389',
-    status: 'fulfilled',
-    shippingAddress: {
-      name: 'Muthukumarappan D',
-      phone: '+91 80124 84422',
-      address: '42 Cross Street',
-      city: 'Coimbatore',
-      pincode: '641001'
-    },
-    orderType: 'buy',
-    timeline: [
-      { time: '2026-07-15 11:15', text: 'Order placed & payment verified via PayPal.' },
-      { time: '2026-07-15 16:30', text: 'Order fulfilled & customer pickup complete.' }
-    ]
-  }
-];
-
+// Shown until the store has saved its own
 const initialDiscounts = [
   { code: 'WELCOME10', discountType: 'percentage', value: 10, minOrder: 1000, active: true },
   { code: 'FLAT500', discountType: 'fixed', value: 500, minOrder: 5000, active: true }
@@ -103,47 +34,6 @@ const initialBlogs = [
     content: 'Home care recovery requires careful assessment of patient mobility and caregiver strength. A 5-function electric bed provides independent remote controls for head elevation, leg elevation, and overall height adjustment.' 
   }
 ];
-
-const initialLeads = [
-  { id: 'l1', name: 'Asha Murali', phone: '9840223344', pincode: '600041', need: 'Requires home safety assessment for elderly mother.', date: '2026-07-16', status: 'new' }
-];
-
-const initialAnalytics = {
-  visitors: 3240,
-  ordersTotal: 18150,
-  bounceRate: '38.4%',
-  funnel: {
-    sessions: 420,
-    productViews: 290,
-    addToCart: 110,
-    checkoutStarted: 62,
-    purchases: 2
-  },
-  pageSessions: [
-    { id: 'home', name: 'Home Page', path: '/', views: 245, uniqueVisitors: 198, avgTime: '2m 15s', bounceRate: '32%', conversionRate: '3.2%' },
-    { id: 'catalog', name: 'Shop Catalog', path: '/catalog', views: 182, uniqueVisitors: 154, avgTime: '3m 40s', bounceRate: '28%', conversionRate: '5.1%' },
-    { id: 'pdp', name: 'Product Details (PDP)', path: '/product/:id', views: 145, uniqueVisitors: 120, avgTime: '4m 10s', bounceRate: '24%', conversionRate: '8.4%' },
-    { id: 'services', name: 'Care Services & Setup', path: '/services', views: 95, uniqueVisitors: 82, avgTime: '1m 50s', bounceRate: '41%', conversionRate: '2.5%' },
-    { id: 'blog', name: 'Blog & FAQs', path: '/blog', views: 68, uniqueVisitors: 55, avgTime: '2m 30s', bounceRate: '38%', conversionRate: '1.2%' },
-    { id: 'userPortal', name: 'My Account / Orders', path: '/account', views: 42, uniqueVisitors: 31, avgTime: '1m 20s', bounceRate: '15%', conversionRate: '12.0%' },
-    { id: 'checkout', name: 'Checkout Page', path: '/checkout', views: 35, uniqueVisitors: 32, avgTime: '3m 05s', bounceRate: '12%', conversionRate: '68.5%' }
-  ],
-  sources: [
-    { name: 'Organic Search', count: 180, percentage: 43 },
-    { name: 'Direct Traffic', count: 100, percentage: 24 },
-    { name: 'Facebook Ads', count: 85, percentage: 20 },
-    { name: 'Google Ads', count: 35, percentage: 8 },
-    { name: 'UTM Campaigns', count: 20, percentage: 5 }
-  ],
-  campaigns: [
-    { name: 'MONSOON_RENTALS', clicks: 124, orders: 4, revenue: 22000 },
-    { name: 'DIAPER_REORDER_EMAIL', clicks: 80, orders: 8, revenue: 9200 }
-  ],
-  pixelConfig: {
-    facebookPixelId: '123456789098765',
-    googleAdsTagId: 'AW-9876543210'
-  }
-};
 
 const initialStoreSettings = {
   storeName: 'AyuMedCare',
@@ -244,8 +134,6 @@ const mergeById = (base, overrides) => {
   );
 };
 
-const nowStamp = () => new Date().toISOString().replace('T', ' ').substring(0, 16);
-
 // Settings fields that must never be in the public aeon_settings document.
 // They live in healthcare_private/aeon_settings_secrets (Super Admin only).
 const SECRET_FIELDS = ['razorpayKeySecret', 'paypalSecretKey', 'smsApiKey'];
@@ -296,7 +184,7 @@ export const AppProvider = ({ children }) => {
   const storedProductsRef = useRef([]); // every stored product document, including duplicate copies
   const storeProducts = useMemo(() => products.filter(isPublished), [products]);
   // Orders, customers and leads are staff-only data: start empty, filled by the staff listeners after sign-in
-  const [customers, setCustomers] = useState(() => getStorage('aeon_customers', []));
+  const [customers, setCustomers] = useState(() => getStorage('aeon_customers', []).map(cleanCustomer));
   const [orders, setOrders] = useState(() => getStorage('aeon_orders', []));
   const [discounts, setDiscounts] = useState(() => getStorage('aeon_discounts', initialDiscounts));
   const [faqs, setFaqs] = useState(() => getStorage('aeon_faqs', initialFAQs));
@@ -334,9 +222,6 @@ export const AppProvider = ({ children }) => {
   const [layout, setLayout] = useState(() => withStoreName(getStorage('aeon_layout', initialLayout)));
 
   const [cart, setCart] = useState(() => getStorage('aeon_cart', []));
-  const [activeUtm, setActiveUtm] = useState('');
-  const [analytics, setAnalytics] = useState(initialAnalytics);
-  const [notificationLogs, setNotificationLogs] = useState([]);
 
   const isInitialSyncDone = useRef(false);
 
@@ -408,21 +293,13 @@ export const AppProvider = ({ children }) => {
     setter(next);
     return saveKey(key, next);
   };
-  const setOrdersSaved = persisted(setOrders, 'aeon_orders');
-  const setCustomersSaved = persisted(setCustomers, 'aeon_customers');
-  const setDiscountsSaved = persisted(setDiscounts, 'aeon_discounts');
   const setFaqsSaved = persisted(setFaqs, 'aeon_faqs');
   const setBlogsSaved = persisted(setBlogs, 'aeon_blogs');
   const setLeadsSaved = persisted(setLeads, 'aeon_leads');
 
-  // Write a single order to its own Firestore document.
-  // Visitors may only create new orders; staff may also update them (see firestore.rules).
-  const saveOrderDoc = (order) => {
-    if (!db || !order?.id) return;
-    setDoc(doc(db, 'healthcare_orders', String(order.id)), order, { merge: true }).catch((err) => {
-      console.error(`Firestore save error for order ${order.id}:`, err);
-    });
-  };
+  // Orders and callback requests that have their own document (older ones are only in a shared list)
+  const orderDocIds = useRef(new Set());
+  const leadDocIds = useRef(new Set());
 
   // ---------- Auth state: who is signed in, and their healthcare_staff record ----------
   useEffect(() => {
@@ -750,6 +627,7 @@ export const AppProvider = ({ children }) => {
   useEffect(() => {
     if (!db || !isStaff) return;
 
+    const seesCustomers = canOpen('orders', userRole);
     const unsubscribes = [];
     const cloudOrders = { current: [] };
     const cloudLeads = { current: [] };
@@ -760,11 +638,12 @@ export const AppProvider = ({ children }) => {
       }, (err) => console.warn(`Firestore staff sync error for ${key}:`, err)));
     };
 
-    const syncCollection = (name, holder, setter, cacheKey) => {
+    const syncCollection = (name, holder, setter, cacheKey, ids) => {
       unsubscribes.push(onSnapshot(collection(db, name), (querySnap) => {
         const list = [];
         querySnap.forEach((docSnap) => list.push({ id: docSnap.id, ...docSnap.data() }));
         holder.current = list;
+        ids.current = new Set(list.map(r => r.id));
         if (list.length > 0) {
           setter(prev => {
             const merged = mergeById(prev, list);
@@ -775,18 +654,21 @@ export const AppProvider = ({ children }) => {
       }, (err) => console.warn(`Firestore ${name} sync warning:`, err)));
     };
 
+    if (seesCustomers) {
     syncStaffDoc('aeon_customers', (data) => {
-      setCustomers(data);
-      try { localStorage.setItem('aeon_customers', JSON.stringify(data)); } catch (e) {}
+      const list = (Array.isArray(data) ? data : []).map(cleanCustomer);
+      setCustomers(list);
+      try { localStorage.setItem('aeon_customers', JSON.stringify(list)); } catch (e) {}
     });
 
     // Orders: the legacy array document plus one document per order (each order doc wins)
     syncStaffDoc('aeon_orders', (data) => setOrders(mergeById(data, cloudOrders.current)));
-    syncCollection('healthcare_orders', cloudOrders, setOrders, 'aeon_orders');
+    syncCollection('healthcare_orders', cloudOrders, setOrders, 'aeon_orders', orderDocIds);
 
     // Leads: the legacy array document plus one document per storefront callback request
     syncStaffDoc('aeon_leads', (data) => setLeads(mergeById(data, cloudLeads.current)));
-    syncCollection('healthcare_leads', cloudLeads, setLeads, 'aeon_leads');
+    syncCollection('healthcare_leads', cloudLeads, setLeads, 'aeon_leads', leadDocIds);
+    }
 
     if (isSuperAdmin) {
       // Staff accounts and access requests
@@ -825,7 +707,7 @@ export const AppProvider = ({ children }) => {
     return () => {
       unsubscribes.forEach(unsub => unsub());
     };
-  }, [isStaff, isSuperAdmin]);
+  }, [isStaff, isSuperAdmin, userRole]);
 
   // On sign-out, drop staff-only data from memory and from this browser
   const wasStaffRef = useRef(false);
@@ -919,67 +801,6 @@ export const AppProvider = ({ children }) => {
     return updateLayout(layoutFromSettings(before, updated, latest.current.aeon_layout));
   };
 
-  const resetLayout = () => {
-    setLayout(initialLayout);
-    saveKey('aeon_layout', initialLayout);
-  };
-
-  const resetStoreSettings = () => {
-    setStoreSettings(initialStoreSettings);
-    saveKey('aeon_settings', initialStoreSettings);
-  };
-
-  const resetCustomers = () => {
-    setCustomers(initialCustomers);
-    saveKey('aeon_customers', initialCustomers);
-  };
-
-  const resetOrders = () => {
-    setOrders(initialOrders);
-    saveKey('aeon_orders', initialOrders);
-  };
-
-  const resetDiscounts = () => {
-    setDiscounts(initialDiscounts);
-    saveKey('aeon_discounts', initialDiscounts);
-  };
-
-  const resetFaqs = () => {
-    setFaqs(initialFAQs);
-    saveKey('aeon_faqs', initialFAQs);
-  };
-
-  const resetBlogs = () => {
-    setBlogs(initialBlogs);
-    saveKey('aeon_blogs', initialBlogs);
-  };
-
-  const resetLeads = () => {
-    setLeads(initialLeads);
-    saveKey('aeon_leads', initialLeads);
-  };
-
-  const resetAllStoreData = () => {
-    setCustomers(initialCustomers);
-    saveKey('aeon_customers', initialCustomers);
-    setOrders(initialOrders);
-    saveKey('aeon_orders', initialOrders);
-    setDiscounts(initialDiscounts);
-    saveKey('aeon_discounts', initialDiscounts);
-    setFaqs(initialFAQs);
-    saveKey('aeon_faqs', initialFAQs);
-    setBlogs(initialBlogs);
-    saveKey('aeon_blogs', initialBlogs);
-    setLeads(initialLeads);
-    saveKey('aeon_leads', initialLeads);
-    setStoreSettings(initialStoreSettings);
-    saveKey('aeon_settings', initialStoreSettings);
-    setLayout(initialLayout);
-    saveKey('aeon_layout', initialLayout);
-    setCart([]);
-    saveKey('aeon_cart', []);
-  };
-
   // Cart actions with unique cartItemId support
   const getCartItemId = (item) => {
     if (!item) return '';
@@ -1028,51 +849,6 @@ export const AppProvider = ({ children }) => {
 
   const clearCart = () => setCart([]);
 
-  // Page View Tracking
-  const trackPageView = (pageId, customName, customPath) => {
-    setAnalytics(prev => {
-      const existingList = prev?.pageSessions || [];
-      const index = existingList.findIndex(p => p.id === pageId);
-      let updatedPageSessions;
-
-      if (index > -1) {
-        updatedPageSessions = existingList.map((p, idx) => {
-          if (idx === index) {
-            return {
-              ...p,
-              name: customName || p.name,
-              path: customPath || p.path,
-              views: p.views + 1,
-              uniqueVisitors: p.uniqueVisitors + 1
-            };
-          }
-          return p;
-        });
-      } else {
-        const formattedName = customName || (pageId.charAt(0).toUpperCase() + pageId.slice(1).replace(/[-_]/g, ' ') + ' Page');
-        const formattedPath = customPath || `/${pageId.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
-        const newPage = {
-          id: pageId,
-          name: formattedName,
-          path: formattedPath,
-          views: 1,
-          uniqueVisitors: 1,
-          avgTime: '1m 45s',
-          bounceRate: '25.0%',
-          conversionRate: '3.0%'
-        };
-        updatedPageSessions = [...existingList, newPage];
-      }
-
-      return {
-        ...prev,
-        visitors: (prev?.visitors || 0) + 1,
-        funnel: { ...(prev?.funnel || {}), sessions: ((prev?.funnel?.sessions) || 0) + 1 },
-        pageSessions: updatedPageSessions
-      };
-    });
-  };
-
   const addBlog = (blogData) => setBlogsSaved(prev => [{ id: `b-${Date.now()}`, date: new Date().toISOString().split('T')[0], ...blogData }, ...prev]);
   const deleteBlog = (id) => setBlogsSaved(prev => prev.filter(b => b.id !== id));
 
@@ -1094,93 +870,53 @@ export const AppProvider = ({ children }) => {
       usageCount: 0,
       active: discData.active ?? discData.isActive ?? true
     };
-    return setDiscountsSaved(prev => [newDiscount, ...prev]);
+    return changeDiscounts(list => [newDiscount, ...list]);
   };
 
-  const toggleDiscountActive = (codeOrId) => {
-    setDiscountsSaved(prev => prev.map(d =>
-      (d.code === codeOrId || (d.id && d.id === codeOrId)) ? { ...d, active: !d.active } : d
-    ));
+  const changeDiscounts = (change) => changeList('aeon_discounts', change, initialDiscounts);
+  const isDiscount = (codeOrId) => (d) => d.code === codeOrId || (d.id && d.id === codeOrId);
+  const toggleDiscountActive = (codeOrId) => changeDiscounts(list => list.map(d => (isDiscount(codeOrId)(d) ? { ...d, active: !(d.active ?? d.isActive ?? false) } : d)));
+  const deleteDiscount = (codeOrId) => changeDiscounts(list => list.filter(d => !isDiscount(codeOrId)(d)));
+
+  /**
+   * Change a shared list as it is on the server right now: online orders update the customers and the
+   * coupons too. Resolves to true once saved.
+   */
+  const changeList = (key, change, fallback = []) => {
+    if (!db || !isStaffRef.current) return Promise.resolve(false);
+    const ref = doc(db, 'healthcare_store', key);
+    return confirmSaved(() => runTransaction(db, async (tx) => {
+      const stored = (await tx.get(ref)).data()?.data;
+      tx.set(ref, { data: change(Array.isArray(stored) ? stored : fallback), updatedAt: new Date().toISOString() });
+    }));
   };
+  const changeCustomers = (change) => changeList('aeon_customers', change);
+  const saveCustomer = (details) => changeCustomers(list => withCustomer(list, details));
 
-  // Helper to generate WhatsApp & SMS alert payloads and URLs
-  const triggerOrderNotification = (order, type = 'created') => {
-    const messageType = type === 'created' ? 'confirmed' : type === 'fulfilled' ? 'delivered' : type;
-    const messageText = buildOrderMessage(order, messageType, storeSettings);
-    const formattedPhone = whatsappNumber(order.customerPhone) || '';
-    const whatsappUrl = whatsappLink(order.customerPhone, messageText);
-
-    const newLog = {
-      id: `log-${Date.now()}`,
-      time: new Date().toISOString().replace('T', ' ').substring(0, 16),
-      orderId: order.id,
-      customerName: order.customerName,
-      phone: formattedPhone,
-      type,
-      messageText,
-      whatsappUrl,
-      channel: 'WhatsApp (sent by staff)'
-    };
-
-    setNotificationLogs(prev => [newLog, ...prev]);
-    return newLog;
-  };
-
-  // Create Order
-  const createOrder = (orderData) => {
-    // Time-based ID: unique across devices (a count-based ID collides when two customers order at once)
-    let nextOrderId;
-    do {
-      nextOrderId = `AC-${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).substring(2, 4).toUpperCase()}`;
-    } while (orders.some(o => o.id === nextOrderId));
-
-    const now = new Date();
-    const newOrder = {
-      id: nextOrderId,
-      date: now.toISOString().split('T')[0],
-      createdAt: now.toISOString(),
+  /**
+   * An order staff enter themselves (phone or walk-in). Resolves to { id, stockUpdated }, or null if it
+   * wasn't saved. The server then takes its stock; without the server functions, staff must do that.
+   */
+  const createOrder = async (orderData) => {
+    // Time-based ID: unique across devices (a count-based ID collides when two people save at once)
+    const id = `AC-${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).substring(2, 4).toUpperCase()}`;
+    const order = {
       ...orderData,
-      timeline: [
-        { time: nowStamp(), text: 'Order created successfully.' }
-      ]
+      id,
+      source: 'admin',
+      date: istDate(),
+      createdAt: new Date().toISOString(),
+      timeline: [{ time: istStamp(), text: `Order entered by ${authUser?.email || 'staff'}.` }]
     };
-
-    saveOrderDoc(newOrder);
-    setOrdersSaved(prev => [newOrder, ...prev.filter(o => o.id !== nextOrderId)]);
-
-    // Update customer lifetime spend
-    setCustomersSaved(prev => {
-      const email = orderData.customerEmail || '';
-      const index = prev.findIndex(c => (c.email || '').toLowerCase() === email.toLowerCase());
-      if (index > -1) {
-        const updated = [...prev];
-        updated[index] = {
-          ...updated[index],
-          ordersCount: (updated[index].ordersCount || 0) + 1,
-          totalSpent: (updated[index].totalSpent || 0) + (orderData.total || 0)
-        };
-        return updated;
-      } else {
-        return [
-          ...prev,
-          {
-            id: `c${prev.length + 1}`,
-            name: orderData.customerName,
-            email: orderData.customerEmail || `${orderData.customerName.toLowerCase().replace(/\s+/g, '')}@gmail.com`,
-            phone: orderData.customerPhone,
-            location: orderData.shippingAddress?.city || 'Chennai',
-            ordersCount: 1,
-            totalSpent: orderData.total,
-            tags: ['Online Customer']
-          }
-        ];
-      }
-    });
-
-    // Automatically log WhatsApp notification
-    triggerOrderNotification(newOrder, 'created');
-
-    return nextOrderId;
+    if (!await confirmSaved(() => setDoc(doc(db, 'healthcare_orders', id), order))) return null;
+    try {
+      await callFunction('confirmManualOrder', { orderId: id });
+      return { id, stockUpdated: true };
+    } catch (err) {
+      console.warn('Stock not updated for a manual order:', err);
+      await changeCustomers(list => withOrder(list, order));
+      return { id, stockUpdated: false };
+    }
   };
 
   // Keep a copy of an order the server just placed, so "My Account" on this device can show it.
@@ -1194,51 +930,56 @@ export const AppProvider = ({ children }) => {
     });
   };
 
-  // Apply a change to one order, then persist it (array doc + its own order doc)
-  const patchOrder = (orderId, makeChanges) => {
-    return setOrdersSaved(prev => prev.map(o => {
-      if (o.id !== orderId) return o;
-      const updated = { ...o, ...makeChanges(o) };
-      saveOrderDoc(updated);
-      return updated;
-    }));
+  /**
+   * Change some fields of one order and add a line to its history. Only those are written, so what the
+   * server or a colleague changed meanwhile stays. Resolves to true once saved.
+   */
+  const patchOrder = (orderId, changes, note) => {
+    const order = latest.current.aeon_orders.find(o => o.id === orderId);
+    if (!db || !order) return Promise.resolve(false);
+    const line = { time: istStamp(), text: note };
+    // Orders from before each had its own document are copied into one, whole
+    const fields = orderDocIds.current.has(orderId)
+      ? { ...changes, timeline: arrayUnion(line) }
+      : { ...order, ...changes, timeline: [...(order.timeline || []), line] };
+    return confirmSaved(() => setDoc(doc(db, 'healthcare_orders', String(orderId)), fields, { merge: true }));
   };
 
-  const updateOrderStatus = (orderId, newStatus) => {
-    patchOrder(orderId, (o) => ({
-      status: newStatus,
-      timeline: [...(o.timeline || []), { time: nowStamp(), text: `Status updated to ${newStatus}` }]
-    }));
-    // Trigger automated WhatsApp/SMS alert upon shipment/delivery
-    const current = orders.find(o => o.id === orderId);
-    if (current) triggerOrderNotification({ ...current, status: newStatus }, newStatus);
-  };
+  const STATUS_NOTES = { shipped: 'Marked as shipped.', fulfilled: 'Marked as delivered.', cancelled: 'Order cancelled.' };
+  const updateOrderStatus = (orderId, status) => patchOrder(orderId, { status }, STATUS_NOTES[status] || `Status changed to ${status}.`);
 
   // Courier details shown in the "Shipped" WhatsApp message
   const updateOrderShipping = (orderId, { courierName = '', trackingNumber = '', trackingUrl = '' }) => {
     const clean = (v, max) => String(v || '').trim().substring(0, max);
     const url = clean(trackingUrl, 500);
-    patchOrder(orderId, (o) => ({
+    return patchOrder(orderId, {
       courierName: clean(courierName, 80),
       trackingNumber: clean(trackingNumber, 80),
-      trackingUrl: /^https?:\/\//i.test(url) ? url : '',
-      timeline: [...(o.timeline || []), { time: nowStamp(), text: `Courier details updated: ${clean(courierName, 80) || '—'} ${clean(trackingNumber, 80)}`.trim() }]
-    }));
+      trackingUrl: /^https?:\/\//i.test(url) ? url : ''
+    }, `Courier details updated: ${clean(courierName, 80) || '—'} ${clean(trackingNumber, 80)}`.trim());
   };
 
   // Record that staff opened a WhatsApp message for the customer
-  const logOrderMessage = (orderId, label) => {
-    patchOrder(orderId, (o) => ({
-      timeline: [...(o.timeline || []), { time: nowStamp(), text: `WhatsApp message opened: ${label}` }]
-    }));
+  const logOrderMessage = (orderId, label) => patchOrder(orderId, {}, `WhatsApp message opened: ${label}`);
+
+  /** Cash or a UPI transfer has arrived. */
+  const markOrderPaid = (orderId) => patchOrder(orderId, { paymentStatus: 'paid', paidAt: new Date().toISOString() }, `Payment received, recorded by ${authUser?.email || 'staff'}.`);
+
+  /** Money staff returned themselves (cash or UPI). `amount` in rupees. */
+  const recordManualRefund = (order, amount) => {
+    const refundedPaise = (Number(order.refundedPaise) || 0) + Math.round(amount * 100);
+    return patchOrder(order.id, {
+      refundedPaise,
+      paymentStatus: refundedPaise >= Math.round((Number(order.total) || 0) * 100) ? 'refunded' : 'partially_refunded'
+    }, `Refund of ₹${amount.toLocaleString('en-IN')} given by hand, recorded by ${authUser?.email || 'staff'}.`);
   };
 
-  // Update payment status
-  const updatePaymentStatus = (orderId, newPaymentStatus) => {
-    patchOrder(orderId, (o) => ({
-      paymentStatus: newPaymentStatus,
-      timeline: [...(o.timeline || []), { time: nowStamp(), text: `Payment status updated to ${newPaymentStatus}` }]
-    }));
+  /** Move a callback request on: new, contacted or closed. */
+  const updateLeadStatus = (leadId, status) => {
+    const lead = latest.current.aeon_leads.find(l => l.id === leadId);
+    if (!db || !lead) return Promise.resolve(false);
+    if (leadDocIds.current.has(leadId)) return confirmSaved(() => setDoc(doc(db, 'healthcare_leads', leadId), { status }, { merge: true }));
+    return setLeadsSaved(list => list.filter(l => !leadDocIds.current.has(l.id)).map(l => (l.id === leadId ? { ...l, status } : l)));
   };
 
   // Product CRUD & Batch Import Actions (Individual Documents in healthcare_products Firestore Collection)
@@ -1290,7 +1031,7 @@ export const AppProvider = ({ children }) => {
     const byHandle = new Map(rows.filter(r => r.handle).map(r => [String(r.handle).toLowerCase().trim(), r]));
     const changes = latest.current.products.flatMap(p => {
       const row = byHandle.get(String(p.handle || '').toLowerCase().trim());
-      return row && (p.stock !== row.stock || p.inventoryPolicy !== row.inventoryPolicy)
+      return row && row.stock !== undefined && row.inventoryPolicy && (p.stock !== row.stock || p.inventoryPolicy !== row.inventoryPolicy)
         ? [{ id: p.id, stock: row.stock, inventoryPolicy: row.inventoryPolicy }] : [];
     });
     return await updateProducts(changes) ? changes.length : null;
@@ -1299,12 +1040,12 @@ export const AppProvider = ({ children }) => {
   const importProducts = (newProductsList) => {
     const list = [...latest.current.products];
     const toWrite = newProductsList.map(newProd => {
-      const index = list.findIndex(
-        p => (p.sku && newProd.sku && String(p.sku).toLowerCase() === String(newProd.sku).toLowerCase()) ||
-             (p.handle && newProd.handle && String(p.handle).toLowerCase() === String(newProd.handle).toLowerCase())
-      );
-      const product = { id: index >= 0 ? list[index].id : newProductId(), ...newProd };
-      if (index >= 0) list[index] = product;
+      const same = (field) => (p) => p[field] && newProd[field] && String(p[field]).toLowerCase() === String(newProd[field]).toLowerCase();
+      const byHandle = list.findIndex(same('handle'));
+      const index = byHandle >= 0 ? byHandle : list.findIndex(same('sku'));
+      // A product already in the shop keeps its web address and everything the file doesn't mention
+      const product = index >= 0 ? { ...newProd, id: list[index].id, handle: list[index].handle || newProd.handle } : { ...newProductFromCsv(newProd), id: newProductId() };
+      if (index >= 0) list[index] = { ...list[index], ...product };
       else list.unshift(product);
       return product;
     });
@@ -1352,7 +1093,7 @@ export const AppProvider = ({ children }) => {
       phone: String(payload.phone || '').trim().substring(0, 30),
       pincode: String(payload.pincode || '600089'),
       need: String(payload.need || 'General Inquiry'),
-      date: new Date().toISOString().split('T')[0],
+      date: istDate(),
       status: 'new'
     };
     // Each storefront lead is its own document (visitors may create, only staff may read)
@@ -1368,26 +1109,27 @@ export const AppProvider = ({ children }) => {
     } finally {
       clearTimeout(timer);
     }
-    setLeadsSaved(prev => [newLead, ...prev]);
     return newLead;
   };
 
   // CSV Export utility
   const exportToCSV = (filename, dataArray) => {
     if (!Array.isArray(dataArray) || dataArray.length === 0) return;
-    const sample = dataArray[0];
-    const headers = Object.keys(sample).filter(k => typeof sample[k] !== 'object');
+    const headers = [...new Set(dataArray.flatMap(row => Object.keys(row).filter(k => row[k] === null || typeof row[k] !== 'object')))];
     const csvRows = [];
     csvRows.push(headers.join(','));
     for (const row of dataArray) {
       const values = headers.map(header => {
         const val = row[header];
-        const escaped = ('' + (val ?? '')).replace(/"/g, '""');
+        // Customers type some of this: a leading = + - @ would run as a formula in Excel
+        const text = val === null || val === undefined || typeof val === 'object' ? '' : String(val);
+        const safe = typeof val === 'string' && /^[=+\-@\t]/.test(text) && !/^[+-]?[\d\s]+$/.test(text) ? `'${text}` : text;
+        const escaped = safe.replace(/"/g, '""');
         return `"${escaped}"`;
       });
       csvRows.push(values.join(','));
     }
-    const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const blob = new Blob(['\uFEFF' + csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.setAttribute('href', url);
@@ -1437,20 +1179,19 @@ export const AppProvider = ({ children }) => {
   return (
     <AppContext.Provider value={{
       products, setProducts, addProduct, updateProduct, updateProducts, deleteProduct, importProducts, updateStockFromImport, productCosts, storeProducts, productsLoaded, catalogSettled,
-      customers, setCustomers: setCustomersSaved, resetCustomers,
-      orders, setOrders: setOrdersSaved, createOrder, recordPlacedOrder, updateOrderStatus, updatePaymentStatus, resetOrders,
-      discounts, setDiscounts: setDiscountsSaved, addDiscount, toggleDiscountActive, resetDiscounts,
-      faqs, setFaqs: setFaqsSaved, addFAQ, deleteFAQ, resetFaqs,
-      blogs, setBlogs: setBlogsSaved, addBlog, deleteBlog, resetBlogs,
-      storeSettings, setStoreSettings, updateStoreSettings, resetStoreSettings,
-      layout, setLayout, updateLayout, resetLayout,
+      customers, saveCustomer,
+      orders, createOrder, recordPlacedOrder, updateOrderStatus, markOrderPaid, recordManualRefund,
+      discounts, addDiscount, toggleDiscountActive, deleteDiscount,
+      faqs, setFaqs: setFaqsSaved, addFAQ, deleteFAQ,
+      blogs, setBlogs: setBlogsSaved, addBlog, deleteBlog,
+      storeSettings, setStoreSettings, updateStoreSettings,
+      layout, setLayout, updateLayout,
       cart, addToCart, removeFromCart, updateCartQty, clearCart,
-      analytics, activeUtm, trackPageView, notificationLogs, triggerOrderNotification, updateOrderShipping, logOrderMessage,
-      leads, setLeads: setLeadsSaved, submitLead, resetLeads,
+      updateOrderShipping, logOrderMessage,
+      leads, submitLead, updateLeadStatus,
       userAddresses, addUserAddress, updateUserAddress, deleteUserAddress,
       customerProfile, myOrders, ensureCustomerProfile, updateCustomerProfile,
       wishlist, toggleWishlist, exportToCSV,
-      resetAllStoreData,
       authUser, authLoading, staffRecord, staffRecordLoading, isStaff, isSuperAdmin, userRole, signOutStaff,
       approvedStaff, pendingRequests, requestStaffAccess, approveStaffRequest, rejectStaffRequest, removeApprovedStaff,
       showToast, showConfirm

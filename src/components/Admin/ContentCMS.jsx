@@ -84,7 +84,7 @@ export default function ContentCMS({ setActiveAdminTab }) {
       </div>
 
       {/* Module Navigation Tabs */}
-      <div style={{ display: 'flex', borderBottom: '2px solid #e2e8f0', marginBottom: '1.5rem', gap: '1.5rem' }}>
+      <div style={{ display: 'flex', overflowX: 'auto', borderBottom: '2px solid #e2e8f0', marginBottom: '1.5rem', gap: '1.5rem' }}>
         {[
           { id: 'blog', label: 'Caregiver Blog Articles', count: blogs.length, icon: Edit3 },
           { id: 'faq', label: 'Helpdesk FAQs', count: faqs.length, icon: HelpCircle },

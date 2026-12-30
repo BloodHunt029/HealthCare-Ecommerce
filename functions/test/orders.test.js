@@ -138,3 +138,17 @@ test('findOrderByRazorpayOrderId and publicOrderSummary', async () => {
   assert.equal(summary.internalNote, undefined);
   assert.equal(summary.total, 53650);
 });
+
+test('cancelling undoes the coupon use and the customer totals, once', async () => {
+  const db = seed();
+  const order = await createOrderDoc(db, baseOrder({ couponCode: 'WELCOME10', total: 500 }));
+  await finalizeOrder(db, order.id, { paymentStatus: 'pending', timelineText: 'Confirmed.' });
+  const read = async (key) => (await db.collection('healthcare_store').doc(key).get()).data().data[0];
+  assert.equal((await read('aeon_discounts')).usageCount, 3);
+  assert.equal((await read('aeon_customers')).ordersCount, 2);
+  await cancelConfirmedOrder(db, order.id, { by: 'staff' });
+  await cancelConfirmedOrder(db, order.id, { by: 'staff' }).catch(() => {});
+  assert.equal((await read('aeon_discounts')).usageCount, 2);
+  const c = await read('aeon_customers');
+  assert.deepEqual([c.ordersCount, c.totalSpent], [1, 1000]);
+});

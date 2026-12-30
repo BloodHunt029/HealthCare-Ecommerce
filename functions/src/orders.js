@@ -9,7 +9,17 @@ export const COUNTERS = 'healthcare_counters';
 
 const ORDER_SEQ_START = 10001;
 
-const nowStamp = () => new Date().toISOString().replace('T', ' ').substring(0, 16);
+// The server's clock is UTC; the store works on Indian time (see src/time.js)
+const inIndia = (date = new Date()) => new Date(date.getTime() + 330 * 60 * 1000);
+const nowStamp = () => inIndia().toISOString().replace('T', ' ').substring(0, 16);
+
+const phoneKey = (v) => String(v || '').replace(/\D/g, '').slice(-10);
+const customerIndex = (customers, order) => {
+  const phone = phoneKey(order.customerPhone);
+  const email = String(order.customerEmail || '').toLowerCase();
+  return customers.findIndex(c =>
+    (phone && phoneKey(c?.phone) === phone) || (email && String(c?.email || '').toLowerCase() === email));
+};
 
 const storeData = (snap) => (snap?.exists ? snap.data()?.data : undefined);
 
@@ -43,7 +53,7 @@ export async function createOrderDoc(db, orderFields) {
     const now = new Date();
     const order = {
       id,
-      date: now.toISOString().split('T')[0],
+      date: inIndia(now).toISOString().split('T')[0],
       createdAt: now.toISOString(),
       ...orderFields,
       timeline: [{ time: nowStamp(), text: orderFields.timelineText || 'Order created.' }]
@@ -65,7 +75,7 @@ export async function findOrderByRazorpayOrderId(db, razorpayOrderId) {
  * record and assign a GST invoice number. Safe to call again (from the webhook and the
  * browser callback); the second call changes nothing.
  */
-export async function finalizeOrder(db, orderId, { paymentStatus, paymentFields = {}, timelineText }) {
+export async function finalizeOrder(db, orderId, { paymentStatus, status = 'pending', paymentFields = {}, timelineText }) {
   const orderRef = db.collection(ORDERS).doc(orderId);
   const fy = financialYear();
   const invoiceCounterRef = db.collection(COUNTERS).doc(`invoice_${fy}`);
@@ -115,11 +125,7 @@ export async function finalizeOrder(db, orderId, { paymentStatus, paymentFields 
     }
 
     const customers = Array.isArray(storeData(customersSnap)) ? [...storeData(customersSnap)] : [];
-    const phoneKey = String(order.customerPhone || '').replace(/\D/g, '').slice(-10);
-    const emailKey = String(order.customerEmail || '').toLowerCase();
-    const idx = customers.findIndex(c =>
-      (phoneKey && String(c?.phone || '').replace(/\D/g, '').slice(-10) === phoneKey) ||
-      (emailKey && String(c?.email || '').toLowerCase() === emailKey));
+    const idx = customerIndex(customers, order);
     if (idx >= 0) {
       customers[idx] = {
         ...customers[idx],
@@ -136,7 +142,7 @@ export async function finalizeOrder(db, orderId, { paymentStatus, paymentFields 
         location: order.shippingAddress?.city || '',
         ordersCount: 1,
         totalSpent: Number(order.total) || 0,
-        tags: ['Online Customer']
+        tags: [order.source === 'storefront' ? 'Online Customer' : 'Phone order']
       });
     }
     tx.set(customersRef, { data: customers, updatedAt: new Date().toISOString() });
@@ -153,7 +159,7 @@ export async function finalizeOrder(db, orderId, { paymentStatus, paymentFields 
     const updates = {
       ...paymentFields,
       paymentStatus,
-      status: 'pending', // ready for fulfilment
+      status, // 'pending': ready for fulfilment
       invoiceNumber,
       stockTaken,
       finalizedAt: new Date().toISOString(),
@@ -165,7 +171,8 @@ export async function finalizeOrder(db, orderId, { paymentStatus, paymentFields 
 }
 
 /**
- * Cancel a confirmed storefront order and put its stock back, exactly once.
+ * Cancel a confirmed order and undo what confirming it did, exactly once: its stock, its coupon use
+ * and its place in the customer's totals.
  * Refunds are separate (refundRazorpayPayment). Returns { ok } or { error } with a reason for staff.
  */
 export async function cancelConfirmedOrder(db, orderId, { by }) {
@@ -181,10 +188,34 @@ export async function cancelConfirmedOrder(db, orderId, { by }) {
     const taken = Object.entries(order.stockTaken || {});
     const refs = taken.map(([id]) => db.collection(PRODUCTS).doc(id));
     const products = refs.length ? await tx.getAll(...refs) : [];
+    const discountsRef = db.collection(STORE).doc('aeon_discounts');
+    const customersRef = db.collection(STORE).doc('aeon_customers');
+    const discounts = order.couponCode ? storeData(await tx.get(discountsRef)) : null;
+    const customers = storeData(await tx.get(customersRef));
+
     products.forEach((p, i) => {
       if (!p.exists || typeof p.data().stock !== 'number') return; // deleted, or stock no longer tracked
       tx.update(refs[i], { stock: p.data().stock + taken[i][1], changedAt: new Date() });
     });
+    const updatedAt = new Date().toISOString();
+    if (Array.isArray(discounts)) {
+      tx.set(discountsRef, {
+        data: discounts.map(d => (String(d?.code || '').toUpperCase() === order.couponCode
+          ? { ...d, usageCount: Math.max(0, (Number(d.usageCount) || 0) - 1) } : d)),
+        updatedAt
+      });
+    }
+    const idx = Array.isArray(customers) ? customerIndex(customers, order) : -1;
+    if (idx >= 0) {
+      const c = customers[idx];
+      const next = [...customers];
+      next[idx] = {
+        ...c,
+        ordersCount: Math.max(0, (Number(c.ordersCount) || 0) - 1),
+        totalSpent: Math.max(0, (Number(c.totalSpent) || 0) - (Number(order.total) || 0))
+      };
+      tx.set(customersRef, { data: next, updatedAt });
+    }
     tx.update(orderRef, {
       status: 'cancelled',
       stockTaken: {},

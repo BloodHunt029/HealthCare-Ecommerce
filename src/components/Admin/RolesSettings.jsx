@@ -1,6 +1,6 @@
 import React, { useContext, useState } from 'react';
 import { AppContext } from '../../context/AppContext';
-import { Shield, Users, Activity, CheckCircle2, XCircle, UserPlus, Clock, Trash2, Mail } from 'lucide-react';
+import { Shield, Users, CheckCircle2, XCircle, UserPlus, Clock, Trash2, Mail } from 'lucide-react';
 
 export default function RolesSettings() {
   const { 
@@ -15,10 +15,10 @@ export default function RolesSettings() {
 
   const rolesList = [
     { name: 'Super Admin', desc: 'Full administrative access to settings, inventory, refunds, discounts, layouts, and audit logs.', color: 'hsl(var(--primary))' },
-    { name: 'Store/Catalog Manager', desc: 'Manage products details, variants, rentable rates, low stock alerts, and homepage collections.', color: 'hsl(var(--accent))' },
-    { name: 'Order/Support Agent', desc: 'Process order fulfillments, track rental due calendars, extend agreements, and handle returns pickups.', color: '#3b82f6' },
-    { name: 'Marketing Manager', desc: 'Configure promotional coupon rules, generate UTM campaign links, check analytics dashboards, and configure pixels.', color: '#8b5cf6' },
-    { name: 'Content Editor', desc: 'Publish caregiver blogs and edit FAQ accordion elements. Access restricted from core transaction data.', color: '#10b981' }
+    { name: 'Store/Catalog Manager', desc: 'Products, stock, collections, content and the look of the website. No orders or customer details.', color: 'hsl(var(--accent))' },
+    { name: 'Order/Support Agent', desc: 'Orders, refunds, callback requests and customers.', color: '#3b82f6' },
+    { name: 'Marketing Manager', desc: 'Coupons only. No orders or customer details.', color: '#8b5cf6' },
+    { name: 'Content Editor', desc: 'Blogs, FAQs and the look of the website. No orders or customer details.', color: '#10b981' }
   ];
 
   const handleAddManualStaff = (e) => {
@@ -32,14 +32,6 @@ export default function RolesSettings() {
     setSelectedPendingRoles(prev => ({ ...prev, [email]: role }));
   };
 
-  // Static Audit logs
-  const auditLogs = [
-    { time: '2026-07-25 18:40', user: 'Super Admin', action: 'Approved prasanth08-29@gmail.com with Super Admin privileges.' },
-    { time: '2026-07-25 18:00', user: 'System', action: 'Initialized persistent staff email whitelist and authorization rules.' },
-    { time: '2026-07-18 20:30', user: 'Super Admin', action: 'Modified SEO meta Title override tags on upper arm BP cuff PDP.' },
-    { time: '2026-07-18 20:45', user: 'Order Agent', action: 'Scheduled equipment collection return request for order AC-1001.' }
-  ];
-
   return (
     <div className="animate-fade-in" style={{ maxWidth: '1050px', margin: '0 auto' }}>
       
@@ -49,7 +41,7 @@ export default function RolesSettings() {
           Roles & Staff Authorization Settings
         </h1>
         <p style={{ color: 'hsl(var(--text-muted))', fontSize: '0.85rem', margin: '4px 0 0' }}>
-          Approve or reject staff access requests, manage active admin roles, and inspect back-office logs.
+          Approve or reject staff access requests, and choose what each person can open.
         </p>
       </div>
 
@@ -257,25 +249,6 @@ export default function RolesSettings() {
                 </div>
               </div>
             </form>
-          </div>
-
-          {/* Audit Logs */}
-          <div className="card" style={{ backgroundColor: 'white', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '1.5rem' }}>
-            <h3 style={{ fontSize: '1.1rem', fontWeight: '800', marginBottom: '1.25rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-              <Activity size={20} style={{ color: '#8b5cf6' }} /> System Audit Logs
-            </h3>
-            
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-              {auditLogs.map((log, i) => (
-                <div key={i} style={{ fontSize: '0.78rem', paddingBottom: '0.6rem', borderBottom: '1px solid #f1f5f9', display: 'flex', flexDirection: 'column', gap: '0.15rem' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', color: '#64748b' }}>
-                    <span>{log.time}</span>
-                    <strong style={{ color: '#334155' }}>{log.user}</strong>
-                  </div>
-                  <span style={{ color: '#1e293b', lineHeight: '1.3' }}>{log.action}</span>
-                </div>
-              ))}
-            </div>
           </div>
 
         </div>

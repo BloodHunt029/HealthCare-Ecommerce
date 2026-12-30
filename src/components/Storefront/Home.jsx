@@ -529,7 +529,7 @@ export default function Home({ setActiveTab, setSelectedProductId, layoutOverrid
                       onClick={() => handleProductClick(p.id)}
                       style={{ display: 'flex', alignItems: 'center', gap: '1rem', borderBottom: '1px solid hsl(var(--border))', paddingBottom: '0.75rem', cursor: 'pointer' }}
                     >
-                      <img src={p.image} alt={p.title} style={{ width: '50px', height: '50px', objectFit: 'contain', borderRadius: '6px', backgroundColor: '#f8fafc', border: '1px solid hsl(var(--border))' }} />
+                      <img src={p.image || undefined} alt={p.title} style={{ width: '50px', height: '50px', objectFit: 'contain', borderRadius: '6px', backgroundColor: '#f8fafc', border: '1px solid hsl(var(--border))' }} />
                       <div style={{ flex: 1 }}>
                         <h4 style={{ fontSize: '0.9rem', fontWeight: '700' }}>{p.title}</h4>
                         <span style={{ fontSize: '0.85rem', fontWeight: '700', color: 'hsl(var(--primary))' }}>₹{p.price.toLocaleString('en-IN')}</span>

@@ -961,22 +961,20 @@ export default function OnlineStore({ setActiveAdminTab }) {
 
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
                       {[
-                        { key: 'showRevenue', label: '1. Total Sales Stat Card' },
-                        { key: 'showSessions', label: '2. Store Sessions Stat Card' },
-                        { key: 'showTotalOrders', label: '3. No. of Orders Stat Card' },
-                        { key: 'showConversionRate', label: '4. Conversion Value % Stat Card' },
-                        { key: 'showFulfillment', label: 'Awaiting Fulfillment Stat Card' },
-                        { key: 'showTotalProducts', label: 'Total Products Stat Card' },
-                        { key: 'showLowStock', label: 'Low Stock Alerts Stat Card' },
-                        { key: 'showSalesChart', label: 'Sales Performance (7 Days)' },
-                        { key: 'showTaskCenter', label: 'Store Actions Task Center' },
-                        { key: 'showInventoryCheck', label: 'Inventory Status Check' },
-                        { key: 'showRecentTransactions', label: 'Recent Transactions Table' }
+                        { key: 'showRevenue', label: 'Sales' },
+                        { key: 'showTotalOrders', label: 'Orders' },
+                        { key: 'showConversionRate', label: 'Average order' },
+                        { key: 'showFulfillment', label: 'Orders to send' },
+                        { key: 'showTotalProducts', label: 'Products' },
+                        { key: 'showLowStock', label: 'Low in stock' },
+                        { key: 'showSalesChart', label: 'Sales chart' },
+                        { key: 'showTaskCenter', label: 'To do' },
+                        { key: 'showRecentTransactions', label: 'Latest orders' }
                       ].map(w => {
                         const activeWidgets = {
-                          showRevenue: true, showSessions: true, showTotalOrders: true, showConversionRate: true,
+                          showRevenue: true, showTotalOrders: true, showConversionRate: true,
                           showFulfillment: true, showTotalProducts: true, showLowStock: true,
-                          showSalesChart: true, showTaskCenter: true, showInventoryCheck: true, showRecentTransactions: true,
+                          showSalesChart: true, showTaskCenter: true, showRecentTransactions: true,
                           ...(layout?.adminDashboardWidgets || {})
                         };
                         const isEnabled = activeWidgets[w.key] !== false;

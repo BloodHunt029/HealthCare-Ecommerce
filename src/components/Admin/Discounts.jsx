@@ -3,13 +3,13 @@ import { AppContext } from '../../context/AppContext';
 import { Plus, Tag, ToggleLeft, ToggleRight, Trash, Save } from 'lucide-react';
 
 export default function Discounts() {
-  const { discounts, addDiscount, toggleDiscountActive, showToast } = useContext(AppContext);
+  const { discounts, addDiscount, toggleDiscountActive, deleteDiscount, showConfirm, showToast } = useContext(AppContext);
   
   // States
   const [isAdding, setIsAdding] = useState(false);
   const [code, setCode] = useState('');
   const [type, setType] = useState('percentage'); // percentage | fixed | freeship
-  const [value, setValue] = useState(0);
+  const [value, setValue] = useState('');
   const [minOrder, setMinOrder] = useState(1000);
   const [limit, setLimit] = useState(100);
 
@@ -33,12 +33,19 @@ export default function Discounts() {
     if (!saved) return;
 
     setCode('');
-    setValue(0);
+    setValue('');
     setMinOrder(1000);
     setLimit(100);
     setIsAdding(false);
     showToast('Coupon code created and active.');
   };
+
+  const handleDelete = (disc) => showConfirm(
+    'Delete coupon',
+    `Delete ${disc.code}? Shoppers can no longer use it. Orders that used it do not change.`,
+    async () => { if (await deleteDiscount(disc.id || disc.code)) showToast(`Coupon ${disc.code} deleted.`); },
+    'Delete'
+  );
 
   return (
     <div className="animate-fade-in" style={{ maxWidth: '800px' }}>
@@ -54,10 +61,10 @@ export default function Discounts() {
         </button>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: isAdding ? '1fr 380px' : '1fr', gap: '2.5rem', alignItems: 'start' }}>
+      <div className={`admin-split ${isAdding ? 'has-side' : ''}`} style={{ '--side': '340px' }}>
         
         {/* Left Side Coupons list table */}
-        <div className="card" style={{ padding: '1.25rem' }}>
+        <div className="card" style={{ padding: '1.25rem', overflowX: 'auto' }}>
           <h3 style={{ fontSize: '1.1rem', fontWeight: '800', marginBottom: '1.25rem' }}>Active Coupon Rules</h3>
           
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem', textAlign: 'left' }}>
@@ -68,6 +75,7 @@ export default function Discounts() {
                 <th>Eligibility Rule</th>
                 <th>Uses Log</th>
                 <th>Status</th>
+                <th><span className="sr-only">Delete</span></th>
               </tr>
             </thead>
             <tbody>
@@ -104,6 +112,7 @@ export default function Discounts() {
                       )}
                     </button>
                   </td>
+                  <td><button type="button" className="btn btn-ghost btn-sm" aria-label={`Delete ${disc.code}`} onClick={() => handleDelete(disc)}><Trash size={14} /></button></td>
                 </tr>
                 );
               })}
@@ -143,18 +152,18 @@ export default function Discounts() {
             {type !== 'freeship' && (
               <div className="form-group">
                 <label className="form-label">Discount Value</label>
-                <input type="number" className="form-input" required min="1" value={value} onChange={(e) => setValue(e.target.value)} />
+                <input type="number" className="form-input" required min="1" max={type === 'percentage' ? 100 : undefined} value={value} onChange={(e) => setValue(e.target.value)} />
               </div>
             )}
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
               <div className="form-group">
                 <label className="form-label">Min. Order (₹)</label>
-                <input type="number" className="form-input" required value={minOrder} onChange={(e) => setMinOrder(e.target.value)} />
+                <input type="number" className="form-input" required min="0" value={minOrder} onChange={(e) => setMinOrder(e.target.value)} />
               </div>
               <div className="form-group">
                 <label className="form-label">Usage Limit</label>
-                <input type="number" className="form-input" required value={limit} onChange={(e) => setLimit(e.target.value)} />
+                <input type="number" className="form-input" required min="1" value={limit} onChange={(e) => setLimit(e.target.value)} />
               </div>
             </div>
 

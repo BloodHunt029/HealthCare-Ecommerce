@@ -4,11 +4,8 @@ import { changedFields } from '../../storeSettings';
 import { readImage } from './readImage';
 import { AppContext } from '../../context/AppContext';
 import { canBackorder } from '../../cart';
-import { 
-  Plus, Edit2, Trash2, Search, Eye, Save, ArrowLeft, Upload, Download, FileText, CheckCircle,
-  Settings, HelpCircle, Check, Sparkles, Bold, Italic, Underline, 
-  Link, Image, Code, List, Table
-} from 'lucide-react';
+import { productsFromCsv } from '../../productCsv';
+import { Plus, Edit2, Trash2, Search, Eye, Save, ArrowLeft, Upload, Download, FileText, CheckCircle, Settings, Image, Code } from 'lucide-react';
 
 const plainText = (html) => String(html || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -342,23 +339,33 @@ export default function Products() {
       row[1] = escapeCsvVal(p.title || '');
       row[2] = escapeCsvVal(p.description || '');
       row[3] = escapeCsvVal(p.brand || 'AyuMedCare');
-      row[4] = escapeCsvVal(p.category || 'Home Care');
-      row[5] = escapeCsvVal(p.category || 'Home Care');
-      row[6] = escapeCsvVal(p.tags || 'medical');
+      row[4] = escapeCsvVal(p.category || '');
+      row[5] = escapeCsvVal(p.category || '');
+      row[6] = escapeCsvVal(p.tags || '');
       row[7] = escapeCsvVal(p.status === 'Draft' ? 'FALSE' : 'TRUE');
       row[8] = escapeCsvVal('Title');
       row[9] = escapeCsvVal('Default Title');
-      row[17] = escapeCsvVal(p.sku || `AC${Math.floor(1000 + Math.random() * 9000)}`);
-      row[20] = escapeCsvVal(p.stock !== undefined ? p.stock : 10);
+      row[17] = escapeCsvVal(p.sku || '');
+      row[20] = escapeCsvVal(p.stock ?? '');
       row[21] = escapeCsvVal(canBackorder(p) ? 'continue' : 'deny');
       row[23] = escapeCsvVal(p.price || 0);
       row[24] = escapeCsvVal(p.mrp || 0);
       row[31] = escapeCsvVal(p.barcode || '');
-      row[32] = escapeCsvVal(Array.isArray(p.images) ? p.images[0] : (p.image || ''));
-      row[89] = escapeCsvVal(productCosts[p.id] ?? p.costPrice ?? 0);
+      const photos = p.images?.length ? p.images : [p.image].filter(Boolean);
+      row[32] = escapeCsvVal(photos[0] || '');
+      row[33] = escapeCsvVal(photos.length ? 1 : '');
+      row[89] = escapeCsvVal(productCosts[p.id] ?? p.costPrice ?? '');
       row[90] = escapeCsvVal(p.status ? p.status.toLowerCase() : 'active');
 
       csvStr += row.join(',') + '\r\n';
+      // Like Shopify: a row of its own for every other photo
+      photos.slice(1).forEach((photo, i) => {
+        const extra = new Array(SHOPIFY_CSV_HEADERS.length).fill('""');
+        extra[0] = row[0];
+        extra[32] = escapeCsvVal(photo);
+        extra[33] = escapeCsvVal(i + 2);
+        csvStr += extra.join(',') + '\r\n';
+      });
     });
 
     const blob = new Blob([csvStr], { type: 'text/csv;charset=utf-8;' });
@@ -407,44 +414,6 @@ export default function Products() {
     document.body.removeChild(link);
   };
 
-  // Robust CSV parser supporting quotes and newlines
-  const parseCsvText = (text) => {
-    const lines = [];
-    let curLine = [];
-    let curVal = '';
-    let inQuotes = false;
-
-    for (let i = 0; i < text.length; i++) {
-      const char = text[i];
-      const nextChar = text[i + 1];
-
-      if (char === '"') {
-        if (inQuotes && nextChar === '"') {
-          curVal += '"';
-          i++;
-        } else {
-          inQuotes = !inQuotes;
-        }
-      } else if (char === ',' && !inQuotes) {
-        curLine.push(curVal.trim());
-        curVal = '';
-      } else if ((char === '\r' || char === '\n') && !inQuotes) {
-        if (char === '\r' && nextChar === '\n') i++;
-        curLine.push(curVal.trim());
-        if (curLine.some(c => c !== '')) lines.push(curLine);
-        curLine = [];
-        curVal = '';
-      } else {
-        curVal += char;
-      }
-    }
-    if (curVal || curLine.length > 0) {
-      curLine.push(curVal.trim());
-      if (curLine.some(c => c !== '')) lines.push(curLine);
-    }
-    return lines;
-  };
-
   // Handle uploaded CSV file parsing
   const handleSelectCsvFile = (e) => {
     const file = e.target.files[0];
@@ -456,81 +425,10 @@ export default function Products() {
     reader.onload = (evt) => {
       try {
         const rawText = evt.target.result;
-        const rows = parseCsvText(rawText);
-        if (rows.length < 2) {
-          setImportStatusMsg('CSV file is empty or missing data rows.');
-          setImportedParsedRows([]);
-          return;
-        }
-
-        const headers = rows[0].map(h => h.toLowerCase().trim());
-        const findColIdx = (possibleNames) => {
-          for (const name of possibleNames) {
-            const idx = headers.findIndex(h => h === name.toLowerCase());
-            if (idx !== -1) return idx;
-          }
-          return -1;
-        };
-
-        const handleIdx = findColIdx(['handle']);
-        const titleIdx = findColIdx(['title']);
-        const bodyIdx = findColIdx(['body (html)', 'description', 'body']);
-        const vendorIdx = findColIdx(['vendor', 'brand']);
-        const catIdx = findColIdx(['product category', 'type', 'category']);
-        const skuIdx = findColIdx(['variant sku', 'sku']);
-        const qtyIdx = findColIdx(['variant inventory qty', 'inventory qty', 'stock']);
-        const policyIdx = findColIdx(['variant inventory policy', 'inventory policy']);
-        const priceIdx = findColIdx(['variant price', 'price']);
-        const mrpIdx = findColIdx(['variant compare at price', 'compare at price', 'mrp']);
-        const barcodeIdx = findColIdx(['variant barcode', 'barcode']);
-        const imgIdx = findColIdx(['image src', 'image', 'variant image']);
-        const costIdx = findColIdx(['cost per item', 'cost']);
-        const statusIdx = findColIdx(['status']);
-
-        setImportHasStock(handleIdx !== -1 && qtyIdx !== -1 && policyIdx !== -1);
-
-        const parsedProducts = [];
-        for (let i = 1; i < rows.length; i++) {
-          const r = rows[i];
-          const rawTitle = titleIdx !== -1 ? r[titleIdx] : '';
-          if (!rawTitle) continue;
-
-          const rawHandle = handleIdx !== -1 ? r[handleIdx] : rawTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-          const rawPrice = priceIdx !== -1 ? parseFloat(r[priceIdx]) || 0 : 0;
-          const rawMrp = mrpIdx !== -1 ? parseFloat(r[mrpIdx]) || 0 : 0; // never guess an MRP: shoppers see it as a discount
-          const rawCost = costIdx !== -1 ? parseFloat(r[costIdx]) || 0 : 0;
-          const parsedQty = qtyIdx !== -1 ? parseInt(r[qtyIdx], 10) : NaN;
-          const rawQty = Number.isNaN(parsedQty) ? 0 : parsedQty; // unknown stock is not sold
-          const rawImage = imgIdx !== -1 && r[imgIdx] ? r[imgIdx] : 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?w=600';
-          const rawCategory = catIdx !== -1 && r[catIdx] ? r[catIdx] : 'Home Care';
-          const rawVendor = vendorIdx !== -1 && r[vendorIdx] ? r[vendorIdx] : 'AyuMedCare';
-          const rawSku = skuIdx !== -1 && r[skuIdx] ? r[skuIdx] : `AC${Math.floor(1000 + Math.random() * 9000)}`;
-          const rawBarcode = barcodeIdx !== -1 ? r[barcodeIdx] : '';
-          const rawDesc = bodyIdx !== -1 ? r[bodyIdx] : `<p>${rawTitle}</p>`;
-          const rawStatus = { draft: 'Draft', archived: 'Archived' }[statusIdx !== -1 ? r[statusIdx]?.toLowerCase() : ''] || 'Active';
-
-          parsedProducts.push({
-            title: rawTitle,
-            handle: rawHandle,
-            description: rawDesc,
-            price: rawPrice,
-            mrp: rawMrp,
-            costPrice: rawCost,
-            category: rawCategory,
-            brand: rawVendor,
-            sku: rawSku,
-            barcode: rawBarcode,
-            stock: rawQty,
-            status: rawStatus,
-            images: [rawImage],
-            image: rawImage,
-            inventoryPolicy: policyIdx !== -1 && String(r[policyIdx]).toLowerCase().trim() === 'continue' ? 'continue' : 'deny',
-            specificationsText: '• High clinical grade durability\n• Certified patient safety'
-          });
-        }
-
-        setImportedParsedRows(parsedProducts);
-        setImportStatusMsg(`Successfully parsed ${parsedProducts.length} product(s) from CSV.`);
+        const { products: rows, hasStock, problem } = productsFromCsv(rawText);
+        setImportedParsedRows(rows);
+        setImportHasStock(hasStock);
+        setImportStatusMsg(problem || `Found ${rows.length} ${rows.length === 1 ? 'product' : 'products'}. Products already in the shop change only where the file has a value.`);
       } catch (err) {
         console.error(err);
         setImportStatusMsg('Error parsing CSV file format.');
@@ -666,7 +564,7 @@ export default function Products() {
                   {filteredProducts.map(p => (
                     <tr key={p.id} style={{ borderBottom: '1px solid hsl(var(--border))', transition: 'all 0.15s' }}>
                       <td style={{ padding: '0.75rem 0.5rem', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                        <img src={p.image} alt={p.title} style={{ width: '40px', height: '40px', objectFit: 'contain', border: '1px solid hsl(var(--border))', borderRadius: '4px', backgroundColor: 'white' }} />
+                        <img src={p.image || undefined} alt={p.title} style={{ width: '40px', height: '40px', objectFit: 'contain', border: '1px solid hsl(var(--border))', borderRadius: '4px', backgroundColor: 'white' }} />
                         <div>
                           <strong style={{ display: 'block', color: 'hsl(var(--text-main))' }}>{p.title}</strong>
                           <span style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))' }}>Brand: {p.brand}</span>
@@ -714,7 +612,7 @@ export default function Products() {
                         </span>
                       </td>
                       <td>
-                        <strong style={{ color: 'hsl(var(--text-main))' }}>₹{p.price.toLocaleString('en-IN')}</strong>
+                        <strong style={{ color: 'hsl(var(--text-main))' }}>₹{Number(p.price || 0).toLocaleString('en-IN')}</strong>
                       </td>
                       <td>
                         <div style={{ display: 'flex', gap: '0.25rem' }}>
