@@ -3,6 +3,8 @@ import { canOpen } from '../adminAccess';
 import { cleanCustomer, withCustomer, withOrder } from '../customers';
 import { newProductFromCsv } from '../productCsv';
 import { istDate, istStamp } from '../time';
+import { isPickup } from '../orders';
+import { DEFAULT_PICKUP_ADDRESS } from '../cart';
 import { db, auth, serverTimestamp, deleteField, doc, setDoc, getDoc, getDocs, getDocsFromServer, arrayUnion, runTransaction, callFunction, writeBatch, onSnapshot, collection, deleteDoc, onIdTokenChanged, signOut, query, where } from '../config/firebase';
 import { PUBLISHED_STATUS, isPublished, withoutCost, deduplicateProducts, applyChanges, allCopyIds } from '../catalog';
 import { withStoreName, withProductBrand } from '../storeName';
@@ -55,6 +57,8 @@ const initialStoreSettings = {
   currencySymbol: '₹',
   currencyCode: 'INR',
   freeShippingThreshold: 2000,
+  enablePickup: true,
+  pickupAddress: DEFAULT_PICKUP_ADDRESS,
   
   // Payment Gateway Configurations
   enableRazorpay: true,
@@ -946,7 +950,8 @@ export const AppProvider = ({ children }) => {
   };
 
   const STATUS_NOTES = { shipped: 'Marked as shipped.', fulfilled: 'Marked as delivered.', cancelled: 'Order cancelled.' };
-  const updateOrderStatus = (orderId, status) => patchOrder(orderId, { status }, STATUS_NOTES[status] || `Status changed to ${status}.`);
+  const PICKUP_NOTES = { shipped: 'Marked as ready to collect.', fulfilled: 'Marked as collected.' };
+  const updateOrderStatus = (orderId, status) => patchOrder(orderId, { status }, (isPickup(latest.current.aeon_orders?.find(o => o.id === orderId)) && PICKUP_NOTES[status]) || STATUS_NOTES[status] || `Status changed to ${status}.`);
 
   // Courier details shown in the "Shipped" WhatsApp message
   const updateOrderShipping = (orderId, { courierName = '', trackingNumber = '', trackingUrl = '' }) => {

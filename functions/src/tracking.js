@@ -46,6 +46,8 @@ export function trackingView(order) {
     paymentMethod: order.paymentMethod,
     total: Number(order.total) || 0,
     items: (order.items || []).map(i => ({ title: String(i.title || ''), qty: Number(i.qty) || 0, variant: i.variant || null })),
+    deliveryMethod: order.deliveryMethod || 'delivery',
+    pickupAddress: order.deliveryMethod === 'pickup' ? order.shippingAddress?.address || null : null, // the shop's address, not the customer's
     deliveryCity: order.shippingAddress?.city || null,
     deliveryPincode: order.shippingAddress?.pincode || null,
     invoiceNumber: order.invoiceNumber || null,

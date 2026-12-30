@@ -1,5 +1,6 @@
 import React, { useContext, useState } from 'react';
 import { AppContext } from '../../context/AppContext';
+import { DEFAULT_PICKUP_ADDRESS } from '../../cart';
 import RolesSettings from './RolesSettings';
 import { useEdits } from './useEdits';
 import { 
@@ -32,6 +33,8 @@ export default function StoreSettings() {
     taxRate: s.taxRate ?? 12,
     gstNumber: s.gstNumber || '',
     freeShippingThreshold: s.freeShippingThreshold ?? 2000,
+    enablePickup: s.enablePickup ?? true,
+    pickupAddress: s.pickupAddress ?? DEFAULT_PICKUP_ADDRESS,
     enableRazorpay: s.enableRazorpay ?? true,
     razorpayMerchantName: s.razorpayMerchantName || 'AyuMedCare',
     enableCod: s.enableCod ?? true,
@@ -50,7 +53,7 @@ export default function StoreSettings() {
   });
   const {
     storeName, slogan, storeEmail, storePhone, whatsappPhone, domain, addressLine1, addressLine2, city, state, pincode, country,
-    taxRate, gstNumber, freeShippingThreshold, enableRazorpay, razorpayMerchantName, enableCod, enableUpiDirect, upiId
+    taxRate, gstNumber, freeShippingThreshold, enablePickup, pickupAddress, enableRazorpay, razorpayMerchantName, enableCod, enableUpiDirect, upiId
   } = values;
   const setStoreName = set('storeName');
   const setSlogan = set('slogan');
@@ -98,7 +101,7 @@ export default function StoreSettings() {
     { id: 'domain', label: 'Custom Domain & SEO', desc: 'Domain Link & Canonical URL', icon: Globe },
     { id: 'location', label: 'Store Location', desc: 'Physical Address & City', icon: MapPin },
     { id: 'taxes', label: 'Taxes & GST', desc: 'GSTIN & Default Rate', icon: Percent },
-    { id: 'shipping', label: 'Delivery', desc: 'Free Delivery Amount', icon: DollarSign },
+    { id: 'shipping', label: 'Delivery & pickup', desc: 'Free delivery, store pickup', icon: DollarSign },
     { id: 'roles', label: 'Roles & Staff Permissions', desc: 'Manage Staff Scopes & Access', icon: Shield, badge: 'Security' }
   ];
 
@@ -503,7 +506,7 @@ export default function StoreSettings() {
             <div className="card animate-fade-in" style={{ backgroundColor: 'white', padding: '1.5rem', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1.25rem', borderBottom: '1px solid #f1f5f9', paddingBottom: '0.75rem' }}>
                 <DollarSign size={20} style={{ color: '#2563eb' }} />
-                <h3 style={{ fontSize: '1.05rem', fontWeight: '800', color: '#1e293b', margin: 0 }}>Delivery</h3>
+                <h3 style={{ fontSize: '1.05rem', fontWeight: '800', color: '#1e293b', margin: 0 }}>Delivery & pickup</h3>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem' }}>
@@ -512,6 +515,18 @@ export default function StoreSettings() {
                   <input type="number" className="form-input" value={freeShippingThreshold} onChange={(e) => setFreeShippingThreshold(e.target.value)} />
                 </div>
               </div>
+
+              <label style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', margin: '1.5rem 0 1rem', fontWeight: 700, cursor: 'pointer' }}>
+                <input type="checkbox" checked={enablePickup} onChange={(e) => set('enablePickup')(e.target.checked)} />
+                Let customers collect orders from the store (free)
+              </label>
+              {enablePickup && (
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label" htmlFor="pickup-address">Pickup address, as customers see it</label>
+                  <input id="pickup-address" type="text" className="form-input" maxLength={300} value={pickupAddress} onChange={(e) => set('pickupAddress')(e.target.value)} placeholder="Door number, street, Maduravoyal, Chennai, pincode" />
+                  <small style={{ color: 'hsl(var(--text-muted))' }}>Include the door number, street and pincode so customers can find you. If this is empty, pickup is not offered.</small>
+                </div>
+              )}
             </div>
           )}
 

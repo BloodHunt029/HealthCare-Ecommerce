@@ -4,6 +4,11 @@
 export const MAX_QTY = 99;
 export const DEFAULT_FREE_SHIPPING_THRESHOLD = 2000;
 export const DEFAULT_SHIPPING_FEE = 150;
+export const DEFAULT_PICKUP_ADDRESS = 'Maduravoyal, Chennai';
+
+/** Where shoppers can collect an order themselves, or '' when pickup isn't offered. */
+export const pickupPlace = (settings) =>
+  settings?.enablePickup === false ? '' : String(settings?.pickupAddress ?? DEFAULT_PICKUP_ADDRESS).trim();
 
 /**
  * Keep selling when stock runs out? The older allowBackorder field is ignored on purpose: the first
@@ -62,7 +67,7 @@ export function couponProblem(coupon, subtotal) {
   return null;
 }
 
-export function cartTotals(lines, settings, coupon) {
+export function cartTotals(lines, settings, coupon, pickup = false) {
   const subtotal = round(lines.reduce((sum, l) => sum + l.lineTotal, 0));
   const applied = coupon && !couponProblem(coupon, subtotal) ? coupon : null;
   const value = Math.max(0, Number(applied?.value) || 0);
@@ -73,7 +78,7 @@ export function cartTotals(lines, settings, coupon) {
 
   const threshold = Number(settings?.freeShippingThreshold ?? DEFAULT_FREE_SHIPPING_THRESHOLD);
   const fee = Number(settings?.shippingFee ?? DEFAULT_SHIPPING_FEE);
-  const freeShipping = lines.length === 0 || subtotal >= threshold || (applied && typeOf(applied) === 'freeship');
+  const freeShipping = pickup || lines.length === 0 || subtotal >= threshold || (applied && typeOf(applied) === 'freeship');
   const shipping = freeShipping ? 0 : fee;
   return { subtotal, discount, shipping, total: round(Math.max(0, subtotal - discount + shipping)), toFreeShipping: freeShipping ? 0 : round(threshold - subtotal) };
 }
@@ -91,9 +96,11 @@ export function checkoutErrors(form) {
   if (empty(form.name)) errors.name = 'Enter the name of the person receiving the order.';
   if (!mobileNumber(form.phone)) errors.phone = 'Enter a 10-digit mobile number.';
   if (!empty(form.email) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) errors.email = 'Check this email address, or leave it empty.';
-  if (empty(form.address)) errors.address = 'Enter the house number, street and area.';
-  if (empty(form.city)) errors.city = 'Enter the city or town.';
-  if (!/^[1-9]\d{5}$/.test(form.pincode)) errors.pincode = 'Enter a 6-digit pincode.';
+  if (!form.pickup) {
+    if (empty(form.address)) errors.address = 'Enter the house number, street and area.';
+    if (empty(form.city)) errors.city = 'Enter the city or town.';
+    if (!/^[1-9]\d{5}$/.test(form.pincode)) errors.pincode = 'Enter a 6-digit pincode.';
+  }
   if (form.gst) {
     if (empty(form.gstCompany)) errors.gstCompany = 'Enter the registered business name.';
     if (!/^\d{2}[A-Z0-9]{13}$/i.test(String(form.gstNumber || '').trim())) errors.gstNumber = 'Enter the 15-character GSTIN.';
@@ -108,10 +115,12 @@ export const storeUpiId = (settings) => {
   return id.includes('@') && id !== DEMO_UPI ? id : '';
 };
 
-export function paymentMethods(settings) {
+export function paymentMethods(settings, pickup = false) {
   return [
     settings?.enableRazorpay !== false && { id: 'razorpay', title: 'Pay online', note: 'UPI, card or net banking, through Razorpay' },
-    settings?.enableUpiDirect !== false && storeUpiId(settings) && { id: 'upi', title: 'UPI transfer', note: 'Pay from your UPI app after ordering. We confirm it before dispatch.' },
-    settings?.enableCod !== false && { id: 'cod', title: 'Cash on delivery', note: 'Pay when your order arrives' }
+    settings?.enableUpiDirect !== false && storeUpiId(settings) && { id: 'upi', title: 'UPI transfer', note: `Pay from your UPI app after ordering. We confirm it before ${pickup ? 'you collect' : 'dispatch'}.` },
+    settings?.enableCod !== false && (pickup
+      ? { id: 'cod', title: 'Pay at pickup', note: 'Pay when you collect your order' }
+      : { id: 'cod', title: 'Cash on delivery', note: 'Pay when your order arrives' })
   ].filter(Boolean);
 }

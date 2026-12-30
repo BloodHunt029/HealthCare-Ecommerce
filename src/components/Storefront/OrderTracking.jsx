@@ -4,7 +4,7 @@ import { AppContext } from '../../context/AppContext';
 import { callFunction } from '../../config/firebase';
 import { formatPrice } from '../../catalog';
 import { mobileNumber } from '../../cart';
-import { ORDER_STEPS, STAGE_LABELS, orderDate, orderStage, paymentLabel, sameOrderId } from '../../orders';
+import { ORDER_STEPS, isPickup, stageLabel, orderDate, orderStage, paymentLabel, sameOrderId } from '../../orders';
 import Field from './Field';
 import ContactButtons from './ContactButtons';
 
@@ -19,7 +19,7 @@ function OrderProgress({ order }) {
       {ORDER_STEPS.map((step, i) => (
         <li key={step} className={i <= current ? 'done' : ''} aria-current={i === current ? 'step' : undefined}>
           <span className="order-step-dot">{i <= current && <Check size={16} aria-hidden="true" />}</span>
-          {STAGE_LABELS[step]}
+          {stageLabel(order, step)}
         </li>
       ))}
     </ol>
@@ -28,13 +28,14 @@ function OrderProgress({ order }) {
 
 function OrderStatus({ order }) {
   const city = order.deliveryCity || order.shippingAddress?.city;
+  const pickupAddress = isPickup(order) && (order.pickupAddress || order.shippingAddress?.address);
   const pincode = order.deliveryPincode || order.shippingAddress?.pincode;
   return (
     <section className="panel" aria-label={`Order ${order.id}`}>
       <div className="order-head">
         <div>
           <h2>Order {order.id}</h2>
-          <p>{[orderDate(order) && `Placed ${orderDate(order)}`, city && `Delivering to ${city} ${pincode || ''}`.trim()].filter(Boolean).join(' · ')}</p>
+          <p>{[orderDate(order) && `Placed ${orderDate(order)}`, pickupAddress ? `Collect from ${pickupAddress}` : city && `Delivering to ${city} ${pincode || ''}`.trim()].filter(Boolean).join(' · ')}</p>
         </div>
         <div className="order-head-total"><strong>{formatPrice(order.total)}</strong><p>{paymentLabel(order)}</p></div>
       </div>

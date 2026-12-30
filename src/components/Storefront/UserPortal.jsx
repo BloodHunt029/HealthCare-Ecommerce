@@ -3,7 +3,7 @@ import { Heart, LogOut, MapPin, Package, Plus, UserCircle } from 'lucide-react';
 import { AppContext } from '../../context/AppContext';
 import { formatPrice, imageUrl } from '../../catalog';
 import { checkoutErrors, maxQuantity, mobileNumber } from '../../cart';
-import { STAGE_LABELS, orderDate, orderStage, paymentLabel } from '../../orders';
+import { orderDate, orderStage, paymentLabel, stageLabel } from '../../orders';
 import CustomerAuth from './CustomerAuth';
 import Field from './Field';
 import ProductCard from './ProductCard';
@@ -52,7 +52,7 @@ function Orders({ onNavigate, onBrowse, toggleCartOpen }) {
         <div className="order-head">
           <div><h3>Order {order.id}</h3><p>{orderDate(order)}</p></div>
           {/* A guest's copy on this device isn't updated, so it doesn't claim a status */}
-          {authUser && <span className={`badge ${stage === 'cancelled' ? 'badge-danger' : stage === 'delivered' ? 'badge-success' : 'badge-primary'}`}>{STAGE_LABELS[stage]}</span>}
+          {authUser && <span className={`badge ${stage === 'cancelled' ? 'badge-danger' : stage === 'delivered' ? 'badge-success' : 'badge-primary'}`}>{stageLabel(order, stage)}</span>}
         </div>
         <ul className="order-items">
           {(order.items || []).map((item, i) => (

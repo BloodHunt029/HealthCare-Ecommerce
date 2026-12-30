@@ -262,6 +262,7 @@ export function publicOrderSummary(order) {
     razorpayPaymentId: order.razorpayPaymentId || null,
     status: order.status,
     invoiceNumber: order.invoiceNumber || null,
+    deliveryMethod: order.deliveryMethod || 'delivery',
     shippingAddress: order.shippingAddress,
     gstDetails: order.gstDetails || null,
     orderType: 'buy',

@@ -1,6 +1,8 @@
 // Customer WhatsApp messages for orders. Staff send these by hand: the admin opens a wa.me link
 // with the text filled in, and staff press Send in their own WhatsApp.
 
+import { isPickup } from './orders.js';
+
 export const MESSAGE_TYPES = {
   confirmed: 'Order confirmed',
   payment_reminder: 'Payment reminder',
@@ -10,6 +12,13 @@ export const MESSAGE_TYPES = {
   cancelled: 'Cancelled',
   refunded: 'Refund issued'
 };
+
+/** The messages that make sense for this order, by type. */
+export function messageTypes(order) {
+  if (!isPickup(order)) return MESSAGE_TYPES;
+  const { out_for_delivery: _notForPickup, ...types } = MESSAGE_TYPES;
+  return { ...types, shipped: 'Ready to collect', delivered: 'Collected' };
+}
 
 // Join message lines: skip missing optional lines (null / false / undefined), and never leave
 // two blank lines in a row or a blank line at the start or end
@@ -59,11 +68,12 @@ export function suggestedMessageType(order) {
 function paymentLine(order, storeSettings) {
   const total = money(order.total);
   if (order.paymentStatus === 'paid') return `Payment of ${total} received. Thank you!`;
-  if (order.paymentMethod === 'cod') return `Please keep ${total} ready to pay on delivery (cash or UPI).`;
+  if (order.paymentMethod === 'cod') return isPickup(order) ? `Please pay ${total} when you collect it (cash or UPI).` : `Please keep ${total} ready to pay on delivery (cash or UPI).`;
   if (order.paymentMethod === 'upi') {
+    const next = isPickup(order) ? "We'll get it ready" : "We'll dispatch";
     return storeSettings?.upiId
-      ? `Please pay ${total} by UPI to ${storeSettings.upiId} with order number ${order.id} in the note. We'll dispatch once it's received.`
-      : `Please complete the UPI payment of ${total}. We'll dispatch once it's received.`;
+      ? `Please pay ${total} by UPI to ${storeSettings.upiId} with order number ${order.id} in the note. ${next} once it's received.`
+      : `Please complete the UPI payment of ${total}. ${next} once it's received.`;
   }
   return `Order total: ${total}.`;
 }
@@ -79,6 +89,7 @@ export function buildOrderMessage(order, type, storeSettings = {}) {
   const helpline = storeSettings.storePhone ? `Questions? Call ${storeSettings.storePhone}.` : 'Questions? Just reply to this message.';
   const trackUrl = `${siteOrigin(storeSettings)}/track/${encodeURIComponent(order.id)}`;
   const hi = `Hi ${firstName(order.customerName)},`;
+  const pickup = isPickup(order);
   const items = (order.items || []).map(i => `• ${i.title}${i.variant ? ` (${i.variant})` : ''} × ${i.qty}`).join('\n');
 
   switch (type) {
@@ -90,6 +101,7 @@ export function buildOrderMessage(order, type, storeSettings = {}) {
         items,
         '',
         paymentLine(order, storeSettings),
+        pickup ? `Collect from: ${order.shippingAddress?.address}. We'll message you when it's ready.` : null,
         '',
         `Track your order: ${trackUrl}`,
         helpline
@@ -105,6 +117,17 @@ export function buildOrderMessage(order, type, storeSettings = {}) {
       ]);
 
     case 'shipped': {
+      if (pickup) {
+        return joinLines([
+          `${hi} your ${brand} order ${order.id} is ready to collect.`,
+          '',
+          `Collect from: ${order.shippingAddress?.address}`,
+          order.paymentStatus !== 'paid' ? paymentLine(order, storeSettings) : null,
+          'Please bring this order number with you.',
+          '',
+          helpline
+        ]);
+      }
       const courierLine = order.courierName && order.trackingNumber
         ? `Courier: ${order.courierName}\nTracking number: ${order.trackingNumber}`
         : order.courierName
@@ -134,7 +157,7 @@ export function buildOrderMessage(order, type, storeSettings = {}) {
 
     case 'delivered':
       return joinLines([
-        `${hi} your ${brand} order ${order.id} has been delivered.`,
+        `${hi} your ${brand} order ${order.id} has been ${pickup ? 'collected. Thank you' : 'delivered'}.`,
         '',
         'We hope everything is working well. If you need help setting up or using the equipment, just reply here.',
         helpline

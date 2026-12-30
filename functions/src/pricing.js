@@ -12,6 +12,11 @@ export const MAX_LINES = 50;
 export const MAX_QTY = 99;
 export const DEFAULT_FREE_SHIPPING_THRESHOLD = 2000;
 export const DEFAULT_SHIPPING_FEE = 150;
+export const DEFAULT_PICKUP_ADDRESS = 'Maduravoyal, Chennai';
+
+/** Where shoppers can collect an order themselves, or '' when pickup isn't offered. */
+export const pickupPlace = (settings) =>
+  settings?.enablePickup === false ? '' : String(settings?.pickupAddress ?? DEFAULT_PICKUP_ADDRESS).trim().substring(0, 300);
 
 const toPaise = (rupees) => Math.round(Number(rupees) * 100);
 const toRupees = (paise) => Math.round(paise) / 100;
@@ -74,8 +79,9 @@ export function resolveCoupon(couponCode, discounts, subtotalPaise) {
  * @param {Array} args.discounts      trusted coupon list
  * @param {object} args.settings      trusted store settings
  * @param {string} [args.couponCode]
+ * @param {boolean} [args.pickup]     the shopper collects the order: no delivery fee
  */
-export function priceOrder({ items, products, discounts, settings, couponCode }) {
+export function priceOrder({ items, products, discounts, settings, couponCode, pickup = false }) {
   const lines = normalizeItems(items);
   const getProduct = (id) => (products instanceof Map ? products.get(id) : products?.[id]);
 
@@ -140,7 +146,7 @@ export function priceOrder({ items, products, discounts, settings, couponCode })
 
   const thresholdPaise = toPaise(settings?.freeShippingThreshold ?? DEFAULT_FREE_SHIPPING_THRESHOLD);
   const feePaise = toPaise(settings?.shippingFee ?? DEFAULT_SHIPPING_FEE);
-  const shippingPaise = freeShipping || subtotalPaise >= thresholdPaise ? 0 : feePaise;
+  const shippingPaise = pickup || freeShipping || subtotalPaise >= thresholdPaise ? 0 : feePaise;
 
   const totalPaise = Math.max(0, subtotalPaise - discountPaise + shippingPaise);
 
@@ -159,7 +165,9 @@ export function priceOrder({ items, products, discounts, settings, couponCode })
 
 const clean = (v, max) => String(v ?? '').trim().substring(0, max);
 
-export function validateCheckoutDetails({ customer, shippingAddress, gstDetails }) {
+export function validateCheckoutDetails({ customer, shippingAddress, gstDetails, deliveryMethod }, settings) {
+  const pickup = deliveryMethod === 'pickup';
+  const place = pickup ? pickupPlace(settings) : '';
   const name = clean(customer?.name, 100);
   const phoneDigits = String(customer?.phone ?? '').replace(/\D/g, '');
   const email = clean(customer?.email, 200).toLowerCase();
@@ -174,9 +182,13 @@ export function validateCheckoutDetails({ customer, shippingAddress, gstDetails 
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     throw new PricingError('invalid-argument', 'Please enter a valid email address, or leave it empty.');
   }
-  if (!address) throw new PricingError('invalid-argument', 'Please enter the delivery address.');
-  if (!city) throw new PricingError('invalid-argument', 'Please enter the city.');
-  if (!/^[1-9][0-9]{5}$/.test(pincode)) throw new PricingError('invalid-argument', 'Please enter a valid 6-digit pincode.');
+  if (pickup) {
+    if (!place) throw new PricingError('failed-precondition', 'Store pickup is not available right now. Please choose delivery.');
+  } else {
+    if (!address) throw new PricingError('invalid-argument', 'Please enter the delivery address.');
+    if (!city) throw new PricingError('invalid-argument', 'Please enter the city.');
+    if (!/^[1-9][0-9]{5}$/.test(pincode)) throw new PricingError('invalid-argument', 'Please enter a valid 6-digit pincode.');
+  }
 
   let gst = null;
   if (gstDetails && (gstDetails.gstNumber || gstDetails.companyName)) {
@@ -191,7 +203,9 @@ export function validateCheckoutDetails({ customer, shippingAddress, gstDetails 
 
   return {
     customer: { name, phone, email: email || null },
-    shippingAddress: { name, phone, address, city, pincode },
+    deliveryMethod: pickup ? 'pickup' : 'delivery',
+    // For pickup this is the shop's own address, as it was when the order was placed
+    shippingAddress: pickup ? { name, phone, address: place, city: '', pincode: '' } : { name, phone, address, city, pincode },
     gstDetails: gst
   };
 }

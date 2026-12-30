@@ -4,6 +4,10 @@
 export const ORDER_STEPS = ['placed', 'confirmed', 'shipped', 'delivered'];
 export const STAGE_LABELS = { placed: 'Placed', confirmed: 'Confirmed', shipped: 'Shipped', delivered: 'Delivered', cancelled: 'Cancelled' };
 
+/** The customer collects this order from the shop. */
+export const isPickup = (order) => order?.deliveryMethod === 'pickup';
+export const stageLabel = (order, stage) => (isPickup(order) && { shipped: 'Ready to collect', delivered: 'Collected' }[stage]) || STAGE_LABELS[stage];
+
 export function orderStage(order) {
   if (order.stage) return order.stage; // already worked out by the server
   if (order.status === 'cancelled') return 'cancelled';
@@ -16,7 +20,8 @@ export function orderStage(order) {
 export function paymentLabel(order) {
   if (order.paymentStatus === 'pending') {
     if (orderStage(order) === 'cancelled') return 'Not paid';
-    return order.paymentMethod === 'cod' ? 'Pay on delivery' : 'Payment to be confirmed';
+    if (order.paymentMethod !== 'cod') return 'Payment to be confirmed';
+    return isPickup(order) ? 'Pay at pickup' : 'Pay on delivery';
   }
   return {
     paid: 'Paid', awaiting_payment: 'Not paid yet', failed: 'Payment failed', expired: 'Payment not completed',

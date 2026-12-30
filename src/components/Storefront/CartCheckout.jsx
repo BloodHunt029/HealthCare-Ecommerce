@@ -1,9 +1,10 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { ShoppingBag, Trash2, ArrowRight, CheckCircle2, X, MessageSquare, Printer, Minus, Plus, Phone, Lock } from 'lucide-react';
+import { ShoppingBag, Trash2, ArrowRight, CheckCircle2, X, MessageSquare, Store, Truck, Printer, Minus, Plus, Phone, Lock } from 'lucide-react';
 import { AppContext } from '../../context/AppContext';
 import { callFunction } from '../../config/firebase';
 import { formatPrice, imageUrl } from '../../catalog';
-import { cartLines, cartTotals, checkoutErrors, couponProblem, mobileNumber, paymentMethods, storeUpiId } from '../../cart';
+import { cartLines, cartTotals, checkoutErrors, couponProblem, mobileNumber, paymentMethods, pickupPlace, storeUpiId } from '../../cart';
+import { isPickup } from '../../orders';
 import { phoneHref, whatsappHref } from '../../contact';
 import Field from './Field';
 
@@ -41,12 +42,12 @@ function CartLines({ lines, disabled = false }) {
   );
 }
 
-function Totals({ totals, coupon }) {
+function Totals({ totals, coupon, pickup = false }) {
   return (
     <dl className="cart-totals">
       <div><dt>Subtotal</dt><dd>{formatPrice(totals.subtotal)}</dd></div>
       {totals.discount > 0 && <div className="saving"><dt>Discount ({coupon.code})</dt><dd>−{formatPrice(totals.discount)}</dd></div>}
-      <div><dt>Delivery</dt><dd>{totals.shipping === 0 ? 'Free' : formatPrice(totals.shipping)}</dd></div>
+      <div><dt>{pickup ? 'Store pickup' : 'Delivery'}</dt><dd>{totals.shipping === 0 ? 'Free' : formatPrice(totals.shipping)}</dd></div>
       <div className="grand"><dt>Total</dt><dd>{formatPrice(totals.total)}</dd></div>
     </dl>
   );
@@ -141,7 +142,7 @@ export function Checkout({ setActiveTab, onNavigate }) {
   } = useContext(AppContext);
   const lines = useCart();
 
-  const [form, setForm] = useState({ name: '', phone: '', email: '', address: '', city: '', pincode: '', gst: false, gstCompany: '', gstNumber: '' });
+  const [form, setForm] = useState({ name: '', phone: '', email: '', address: '', city: '', pincode: '', pickup: false, gst: false, gstCompany: '', gstNumber: '' });
   const [errors, setErrors] = useState({});
   const [chosenMethod, setChosenMethod] = useState(null);
   const [couponCode, setCouponCode] = useState('');
@@ -154,9 +155,11 @@ export function Checkout({ setActiveTab, onNavigate }) {
   const [saveAddress, setSaveAddress] = useState(true);
   const formRef = useRef(null);
 
-  const methods = paymentMethods(storeSettings);
+  const pickupFrom = pickupPlace(storeSettings);
+  const pickup = form.pickup && !!pickupFrom; // staff may switch it off while someone is checking out
+  const methods = paymentMethods(storeSettings, pickup);
   const paymentMethod = methods.some(m => m.id === chosenMethod) ? chosenMethod : methods[0]?.id;
-  const totals = cartTotals(lines, storeSettings, coupon);
+  const totals = cartTotals(lines, storeSettings, coupon, pickup);
   const couponNow = coupon ? couponProblem(coupon, totals.subtotal) : null; // e.g. cart dropped below the minimum
   const cartProblem = lines.some(l => l.problem);
 
@@ -201,14 +204,14 @@ export function Checkout({ setActiveTab, onNavigate }) {
     'Hello, I would like to place this order:',
     ...lines.map(l => `- ${l.title}${l.variant ? ` (${l.variant})` : ''} x ${l.qty}`),
     `Total shown: ${formatPrice(totals.total)}`,
-    form.pincode && `Pincode: ${form.pincode}`
+    pickup ? `I will collect it from ${pickupFrom}` : form.pincode && `Pincode: ${form.pincode}`
   ].filter(Boolean).join('\n');
 
   // What an online payment was started with (to reuse that payment if nothing changed)
-  const signature = () => JSON.stringify([cart.map(i => [i.id, i.qty, i.variant || null]), coupon?.code || null, form]);
+  const signature = () => JSON.stringify([cart.map(i => [i.id, i.qty, i.variant || null]), coupon?.code || null, pickup, form]);
 
   const completeOrder = (order) => {
-    if (authUser && saveAddress) {
+    if (authUser && saveAddress && !isPickup(order)) {
       const exists = (userAddresses || []).some(a =>
         (a.address || '').trim().toLowerCase() === form.address.trim().toLowerCase() && a.pincode === form.pincode);
       if (!exists) addUserAddress({ name: form.name.trim(), phone: mobileNumber(form.phone), address: form.address.trim(), city: form.city.trim(), pincode: form.pincode });
@@ -272,7 +275,7 @@ export function Checkout({ setActiveTab, onNavigate }) {
     if (busy || failure?.paid) return;
     setFailure(null);
 
-    const found = checkoutErrors(form);
+    const found = checkoutErrors({ ...form, pickup });
     setErrors(found);
     const first = Object.keys(form).find(k => found[k]);
     if (first) {
@@ -291,7 +294,8 @@ export function Checkout({ setActiveTab, onNavigate }) {
         items: lines.map(l => ({ id: l.id, qty: l.qty, variant: l.variant, type: l.type })),
         couponCode: coupon?.code || null,
         customer: { name: form.name, phone: mobileNumber(form.phone), email: form.email },
-        shippingAddress: { address: form.address, city: form.city, pincode: form.pincode },
+        deliveryMethod: pickup ? 'pickup' : 'delivery',
+        shippingAddress: pickup ? null : { address: form.address, city: form.city, pincode: form.pincode },
         gstDetails: form.gst ? { companyName: form.gstCompany, gstNumber: form.gstNumber } : null,
         paymentMethod
       }, { limitedUse: true });
@@ -338,12 +342,30 @@ export function Checkout({ setActiveTab, onNavigate }) {
       <form ref={formRef} onSubmit={submit} noValidate className="checkout-grid">
         <div className="checkout-main">
           <fieldset>
-            <legend>Delivery details</legend>
+            <legend>{pickup ? 'Your details' : 'Delivery details'}</legend>
+            {pickupFrom && (
+              <div className="receive-options" role="radiogroup" aria-label="How would you like to receive your order?">
+                {[[false, Truck, 'Deliver to me', 'To your home or clinic'], [true, Store, 'Store pickup', 'Free']].map(([value, Icon, title, note]) => (
+                  <label key={title} className={`pay-option ${pickup === value ? 'selected' : ''}`}>
+                    <input type="radio" name="receive" checked={pickup === value} disabled={busy} onChange={() => { setForm(f => ({ ...f, pickup: value })); setErrors({}); }} />
+                    <Icon size={20} aria-hidden="true" />
+                    <span><strong>{title}</strong><small>{note}</small></span>
+                  </label>
+                ))}
+              </div>
+            )}
             <div className="field-row">
               <Field label="Full name" autoComplete="name" {...field('name')} />
-              <Field label="Mobile number" type="tel" inputMode="tel" autoComplete="tel" hint="We call this number about delivery." {...field('phone')} />
+              <Field label="Mobile number" type="tel" inputMode="tel" autoComplete="tel" hint={`We call this number about ${pickup ? 'pickup' : 'delivery'}.`} {...field('phone')} />
             </div>
             <Field label="Email" optional type="email" autoComplete="email" {...field('email')} />
+            {pickup && (
+              <div className="pickup-note">
+                <Store size={20} aria-hidden="true" />
+                <p><strong>Collect from {pickupFrom}</strong><br />We will call or message you when your order is ready. Please wait for that before you come.</p>
+              </div>
+            )}
+            {!pickup && <>
             <Field label="Address" autoComplete="street-address" placeholder="House number, street, area" {...field('address')} />
             <div className="field-row">
               <Field label="City or town" autoComplete="address-level2" {...field('city')} />
@@ -354,6 +376,7 @@ export function Checkout({ setActiveTab, onNavigate }) {
                 <input type="checkbox" checked={saveAddress} onChange={(e) => setSaveAddress(e.target.checked)} /> Save this address to my account
               </label>
             )}
+            </>}
             <label className="check-row">
               <input type="checkbox" checked={form.gst} onChange={set('gst')} disabled={busy} /> I need a GST invoice for my business
             </label>
@@ -396,7 +419,7 @@ export function Checkout({ setActiveTab, onNavigate }) {
           )}
           {(couponNow || couponMessage) && <div className="field-error" role="alert">{couponNow || couponMessage}</div>}
 
-          <Totals totals={totals} coupon={coupon} />
+          <Totals totals={totals} coupon={coupon} pickup={pickup} />
 
           {failure && (
             <div className="checkout-failure" role="alert">
@@ -413,7 +436,7 @@ export function Checkout({ setActiveTab, onNavigate }) {
             </div>
           )}
           {cartProblem && <div className="field-error" role="alert">Fix the items marked above to continue.</div>}
-          {Object.keys(errors).length > 0 && <div className="field-error" role="alert">Check the delivery details marked in red.</div>}
+          {Object.keys(errors).length > 0 && <div className="field-error" role="alert">Check the details marked in red.</div>}
 
           <button type="submit" className="btn btn-primary btn-wide" disabled={busy || cartProblem || !!couponNow || !paymentMethod || !!failure?.paid}>
             {busy ? 'Please wait…' : <><Lock size={16} aria-hidden="true" /> {paymentMethod === 'razorpay' ? `Pay ${formatPrice(totals.total)}` : `Place order: ${formatPrice(totals.total)}`}</>}
@@ -438,10 +461,11 @@ function OrderPlaced({ order, setActiveTab, onNavigate }) {
         <h1>Order placed</h1>
         <p>Thank you, {order.customerName}. Your order number is <strong>{order.id}</strong>.</p>
 
-        {!paid && order.paymentMethod === 'cod' && <p>Please keep <strong>{formatPrice(order.total)}</strong> ready for when it arrives.</p>}
+        {!paid && order.paymentMethod === 'cod' && <p>Please keep <strong>{formatPrice(order.total)}</strong> ready for when {isPickup(order) ? 'you collect it' : 'it arrives'}.</p>}
+        {isPickup(order) && <p>We will call or message you when it is ready to collect from {order.shippingAddress?.address}.</p>}
         {!paid && order.paymentMethod === 'upi' && upiId && (
           <div className="card" style={{ margin: '1rem 0' }}>
-            <p>Pay <strong>{formatPrice(order.total)}</strong> to <strong>{upiId}</strong> with <strong>{order.id}</strong> in the note. We confirm it before dispatch.</p>
+            <p>Pay <strong>{formatPrice(order.total)}</strong> to <strong>{upiId}</strong> with <strong>{order.id}</strong> in the note. We confirm it before {isPickup(order) ? 'you collect the order' : 'dispatch'}.</p>
             <a className="btn btn-primary show-mobile-only" style={{ marginTop: '0.75rem' }}
               href={`upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(storeName)}&am=${Number(order.total).toFixed(2)}&cu=INR&tn=${encodeURIComponent(order.id)}`}>
               Open UPI app
@@ -456,10 +480,10 @@ function OrderPlaced({ order, setActiveTab, onNavigate }) {
               <li key={n}><span>{i.title}{i.variant ? ` (${i.variant})` : ''} × {i.qty}</span><span>{formatPrice(i.lineTotal ?? i.price * i.qty)}</span></li>
             ))}
           </ul>
-          <Totals totals={{ subtotal: order.subtotal ?? (order.items || []).reduce((s, i) => s + i.price * i.qty, 0), discount: order.discountAmount || 0, shipping: order.shippingFee || 0, total: order.total }} coupon={{ code: order.couponCode }} />
+          <Totals totals={{ subtotal: order.subtotal ?? (order.items || []).reduce((s, i) => s + i.price * i.qty, 0), discount: order.discountAmount || 0, shipping: order.shippingFee || 0, total: order.total }} coupon={{ code: order.couponCode }} pickup={isPickup(order)} />
           <p>
-            Deliver to: {[order.shippingAddress?.name || order.customerName, order.shippingAddress?.address, order.shippingAddress?.city, order.shippingAddress?.pincode].filter(Boolean).join(', ')}<br />
-            Payment: {paid ? 'paid online' : order.paymentMethod === 'cod' ? 'cash on delivery' : 'UPI transfer, to be confirmed'}
+            {isPickup(order) ? 'Collect from' : 'Deliver to'}: {[!isPickup(order) && (order.shippingAddress?.name || order.customerName), order.shippingAddress?.address, order.shippingAddress?.city, order.shippingAddress?.pincode].filter(Boolean).join(', ')}<br />
+            Payment: {paid ? 'paid online' : order.paymentMethod === 'cod' ? (isPickup(order) ? 'pay at pickup' : 'cash on delivery') : 'UPI transfer, to be confirmed'}
           </p>
         </section>
 

@@ -6,11 +6,13 @@ import { mobileNumber } from '../../cart';
 import { callFunction } from '../../config/firebase';
 import { escapeHtml as esc, invoiceTax, productTax } from '../../tax';
 import OrderWhatsAppPanel from './OrderWhatsAppPanel';
-import { paymentLabel } from '../../orders';
+import { isPickup, paymentLabel } from '../../orders';
 import { Search, Check, Ban, ChevronRight, FileSpreadsheet, Plus, X, ArrowLeft, Edit, Tag, Trash2, ShoppingBag, Printer } from 'lucide-react';
 
 const METHOD_NAMES = { razorpay: 'online', cod: 'cash', upi: 'UPI', bank: 'bank transfer' };
 const STATUS_NAMES = { pending: 'To send', shipped: 'Shipped', fulfilled: 'Delivered', delivered: 'Delivered', awaiting_payment: 'Awaiting payment', cancelled: 'Cancelled' };
+const PICKUP_NAMES = { pending: 'To prepare', shipped: 'Ready to collect', fulfilled: 'Collected', delivered: 'Collected' };
+const statusName = (o) => (isPickup(o) && PICKUP_NAMES[o.status]) || STATUS_NAMES[o.status] || o.status;
 
 export default function Orders({ startWith, onStarted }) {
   const { orders, products, customers, createOrder, updateOrderStatus, markOrderPaid, recordManualRefund, exportToCSV, showConfirm, showToast, storeSettings } = useContext(AppContext);
@@ -161,7 +163,7 @@ export default function Orders({ startWith, onStarted }) {
 
   // Fill the form from a known customer, with the address of their last order
   const chooseCustomer = (c) => {
-    const last = orders.find(o => o.shippingAddress && customerIndex([{ phone: o.customerPhone, email: o.customerEmail }], c) === 0);
+    const last = orders.find(o => o.shippingAddress && !isPickup(o) && customerIndex([{ phone: o.customerPhone, email: o.customerEmail }], c) === 0);
     setCustomerName(c.name);
     setCustomerPhone(c.phone);
     setCustomerEmail(c.email);
@@ -286,7 +288,7 @@ export default function Orders({ startWith, onStarted }) {
   };
 
   const handleStatus = async (order, status) => {
-    if (await updateOrderStatus(order.id, status)) showToast(`Order #${order.id}: ${STATUS_NAMES[status].toLowerCase()}.`);
+    if (await updateOrderStatus(order.id, status)) showToast(`Order #${order.id}: ${statusName({ ...order, status }).toLowerCase()}.`);
   };
 
   const handleMarkPaid = (order) => showConfirm(
@@ -408,8 +410,8 @@ export default function Orders({ startWith, onStarted }) {
                 <h4>BILLED TO (RECIPIENT)</h4>
                 <div><strong>${esc(order.gstDetails?.companyName || order.customerName)}</strong></div>
                 ${order.gstDetails?.gstNumber ? `<div>GSTIN: ${esc(order.gstDetails.gstNumber)}</div>` : ''}
-                <div>${esc(order.shippingAddress.address)}</div>
-                <div>${esc(order.shippingAddress.city)} - ${esc(order.shippingAddress.pincode)}</div>
+                ${isPickup(order) ? `<div>Collected from: ${esc(order.shippingAddress.address)}</div>` : `<div>${esc(order.shippingAddress.address)}</div>
+                <div>${esc(order.shippingAddress.city)} - ${esc(order.shippingAddress.pincode)}</div>`}
                 <div>Phone: ${esc(order.customerPhone)}</div>
               </div>
               <div class="panel">
@@ -1175,7 +1177,7 @@ export default function Orders({ startWith, onStarted }) {
                           order.status === 'shipped' ? 'badge-accent' :
                           order.status === 'delivered' ? 'badge-primary' : 'badge-warning'
                         }`}>
-                          {STATUS_NAMES[order.status] || order.status}
+                          {statusName(order)}
                         </span>
                       </td>
                       <td style={{ padding: '0.75rem', textAlign: 'right' }}>
@@ -1209,12 +1211,12 @@ export default function Orders({ startWith, onStarted }) {
 
             {/* Customer Info */}
             <div style={{ marginBottom: '1.25rem', fontSize: '0.85rem' }}>
-              <div style={{ fontWeight: '700', color: 'hsl(var(--primary))', marginBottom: '0.25rem' }}>CUSTOMER & DELIVERY ADDRESS</div>
+              <div style={{ fontWeight: '700', color: 'hsl(var(--primary))', marginBottom: '0.25rem' }}>{isPickup(selectedOrder) ? 'CUSTOMER & STORE PICKUP' : 'CUSTOMER & DELIVERY ADDRESS'}</div>
               <div><strong>Name:</strong> {selectedOrder.customerName}</div>
               <div><strong>Phone:</strong> {selectedOrder.customerPhone}</div>
               {selectedOrder.customerEmail && <div><strong>Email:</strong> {selectedOrder.customerEmail}</div>}
               <div style={{ marginTop: '0.5rem', backgroundColor: 'hsl(var(--secondary))', padding: '0.5rem', borderRadius: '6px', fontSize: '0.8rem' }}>
-                <div><strong>Shipping Address:</strong></div>
+                <div><strong>{isPickup(selectedOrder) ? 'Customer collects from:' : 'Shipping Address:'}</strong></div>
                 <div>{[selectedOrder.shippingAddress?.address, selectedOrder.shippingAddress?.city, selectedOrder.shippingAddress?.pincode].filter(Boolean).join(', ') || 'No address given'}</div>
               </div>
             </div>
@@ -1243,9 +1245,9 @@ export default function Orders({ startWith, onStarted }) {
 
             {/* Quick Actions */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginBottom: '1.25rem' }}>
-              <button className="btn btn-primary btn-sm" onClick={() => handlePrintGstLabel(selectedOrder)} style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}>
+              {!isPickup(selectedOrder) && <button className="btn btn-primary btn-sm" onClick={() => handlePrintGstLabel(selectedOrder)} style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}>
                 <Printer size={14} /> Print GST Courier Shipping Label
-              </button>
+              </button>}
 
               <button className="btn btn-outline btn-sm" onClick={() => handlePrintB2bTaxInvoice(selectedOrder)} style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', fontWeight: '700' }}>
                 <FileSpreadsheet size={14} /> Print 1-Click B2B Tax Invoice
@@ -1264,7 +1266,7 @@ export default function Orders({ startWith, onStarted }) {
                     onClick={() => handleStatus(selectedOrder, 'fulfilled')}
                     style={{ flex: 1 }}
                   >
-                    Mark as delivered
+                    {isPickup(selectedOrder) ? 'Mark as collected' : 'Mark as delivered'}
                   </button>
                 )}
                 {!['shipped', 'fulfilled', 'delivered', 'cancelled', 'awaiting_payment'].includes(selectedOrder.status) && (
@@ -1273,7 +1275,7 @@ export default function Orders({ startWith, onStarted }) {
                     onClick={() => handleStatus(selectedOrder, 'shipped')}
                     style={{ flex: 1 }}
                   >
-                    Mark as shipped
+                    {isPickup(selectedOrder) ? 'Mark as ready to collect' : 'Mark as shipped'}
                   </button>
                 )}
               </div>

@@ -1,5 +1,6 @@
 import React, { useContext } from 'react';
 import { AppContext } from '../../context/AppContext';
+import { pickupPlace } from '../../cart';
 import { LEGAL_PAGES } from '../../routing';
 
 // Policy pages built from Store Settings. These are starting drafts written for an Indian
@@ -18,6 +19,7 @@ function useStoreFacts() {
     phone: s.storePhone || '',
     domain: s.domain || '',
     gstin: s.gstNumber || '',
+    pickup: pickupPlace(s),
     city: s.city || 'our city',
     state: s.state || '',
     grievanceName: s.grievanceOfficerName || '',
@@ -200,6 +202,10 @@ function Shipping({ f }) {
         'Large items such as hospital beds may need a scheduled delivery slot; we will call you to arrange it. Set-up help is available where stated on the product page.',
         'Delivery times are estimates and may be affected by stock, weather or courier delays. We will keep you informed.'
       ]} />
+      {f.pickup && <>
+        <H>Store pickup</H>
+        <P>You can collect your order yourself, free of charge, from {f.pickup}. Choose “Store pickup” at checkout. We will call or message you when it is ready.</P>
+      </>}
       <H>Shipping charges</H>
       <P>
         {f.freeShipping > 0

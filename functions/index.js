@@ -78,13 +78,14 @@ export const placeOrder = onCall({ secrets: [RAZORPAY_KEY_SECRET], ...placeOrder
       throw new HttpsError('failed-precondition', 'This payment method is not available right now.');
     }
 
-    const details = validateCheckoutDetails(data);
+    const details = validateCheckoutDetails(data, settings);
+    const pickup = details.deliveryMethod === 'pickup';
     const ids = Array.isArray(data.items) ? data.items.map(i => String(i?.id ?? '')) : [];
     const [products, discounts] = await Promise.all([
       loadProducts(db, ids),
       loadStoreDoc(db, 'aeon_discounts', [])
     ]);
-    const priced = priceOrder({ items: data.items, products, discounts, settings, couponCode: data.couponCode });
+    const priced = priceOrder({ items: data.items, products, discounts, settings, couponCode: data.couponCode, pickup });
 
     if (paymentMethod === 'razorpay' && priced.totalPaise < 100) {
       throw new HttpsError('failed-precondition', 'Online payment needs an order total of at least ₹1.');
@@ -97,6 +98,7 @@ export const placeOrder = onCall({ secrets: [RAZORPAY_KEY_SECRET], ...placeOrder
       customerName: details.customer.name,
       customerPhone: details.customer.phone,
       customerEmail: details.customer.email,
+      deliveryMethod: details.deliveryMethod,
       shippingAddress: details.shippingAddress,
       gstDetails: details.gstDetails,
       items: priced.items,
@@ -114,14 +116,14 @@ export const placeOrder = onCall({ secrets: [RAZORPAY_KEY_SECRET], ...placeOrder
       source: 'storefront',
       timelineText: paymentMethod === 'razorpay'
         ? 'Order created, waiting for online payment.'
-        : `Order placed with ${paymentMethod === 'cod' ? 'cash on delivery' : 'direct UPI'}.`
+        : `Order placed with ${paymentMethod !== 'cod' ? 'direct UPI' : pickup ? 'payment at pickup' : 'cash on delivery'}.`
     });
 
     if (paymentMethod !== 'razorpay') {
       const { order: confirmed } = await finalizeOrder(db, order.id, {
         paymentStatus: 'pending',
         timelineText: paymentMethod === 'cod'
-          ? 'Order confirmed. Payment to be collected on delivery.'
+          ? `Order confirmed. Payment to be collected ${pickup ? 'at pickup' : 'on delivery'}.`
           : 'Order confirmed. Waiting for staff to confirm the UPI payment.'
       });
       return { order: publicOrderSummary(confirmed) };

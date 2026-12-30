@@ -1,6 +1,7 @@
 import React, { useContext, useEffect, useState } from 'react';
 import { AppContext } from '../../context/AppContext';
-import { MESSAGE_TYPES, buildOrderMessage, suggestedMessageType, whatsappLink } from '../../whatsappMessages';
+import { isPickup } from '../../orders';
+import { buildOrderMessage, messageTypes, suggestedMessageType, whatsappLink } from '../../whatsappMessages';
 import { MessageCircle, Truck } from 'lucide-react';
 
 // Courier details + a WhatsApp message staff can check, edit and send from their own WhatsApp
@@ -18,9 +19,14 @@ export default function OrderWhatsAppPanel({ order }) {
     setCourierName(order.courierName || '');
     setTrackingNumber(order.trackingNumber || '');
     setTrackingUrl(order.trackingUrl || '');
-    setType(suggestedMessageType(order));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [order.id]);
+
+  // Offer the message for the order's new status, e.g. right after it is marked as shipped
+  useEffect(() => {
+    setType(suggestedMessageType(order));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [order.id, order.status, order.paymentStatus]);
 
   // Rebuild the message when the type, order or typed courier details change
   useEffect(() => {
@@ -46,7 +52,7 @@ export default function OrderWhatsAppPanel({ order }) {
     if (!link) return;
     if (courierChanged) updateOrderShipping(order.id, { courierName, trackingNumber, trackingUrl });
     window.open(link, '_blank', 'noopener');
-    logOrderMessage(order.id, MESSAGE_TYPES[type] || type);
+    logOrderMessage(order.id, messageTypes(order)[type] || type);
   };
 
   const label = { display: 'block', fontSize: '0.72rem', fontWeight: '700', color: 'hsl(var(--text-muted))', marginBottom: '0.2rem' };
@@ -54,6 +60,7 @@ export default function OrderWhatsAppPanel({ order }) {
 
   return (
     <div style={{ borderTop: '1px solid hsl(var(--border))', paddingTop: '1rem', marginBottom: '1.25rem' }}>
+      {!isPickup(order) && <>
       <div style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))', fontWeight: '700', marginBottom: '0.6rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
         <Truck size={14} /> COURIER DETAILS
       </div>
@@ -72,14 +79,15 @@ export default function OrderWhatsAppPanel({ order }) {
         <input className="form-input" style={{ ...input, flex: 1 }} value={trackingUrl} onChange={e => setTrackingUrl(e.target.value)} placeholder="https://…" maxLength={500} />
         <button type="button" className="btn btn-outline btn-sm" onClick={saveCourier} disabled={!courierChanged}>Save</button>
       </div>
+      </>}
 
       <div style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))', fontWeight: '700', marginBottom: '0.6rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
         <MessageCircle size={14} /> WHATSAPP THE CUSTOMER
       </div>
       <select className="form-input" style={{ ...input, marginBottom: '0.5rem', width: '100%' }} value={type} onChange={e => setType(e.target.value)}>
-        {Object.entries(MESSAGE_TYPES).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+        {Object.entries(messageTypes(order)).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
       </select>
-      {type === 'shipped' && !courierName && !trackingNumber && (
+      {type === 'shipped' && !isPickup(order) && !courierName && !trackingNumber && (
         <div style={{ fontSize: '0.72rem', color: '#b45309', marginBottom: '0.4rem' }}>Add the courier and tracking number above so the customer can follow the parcel.</div>
       )}
       <textarea

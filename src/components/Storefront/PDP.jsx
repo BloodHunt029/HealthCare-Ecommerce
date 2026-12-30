@@ -1,14 +1,15 @@
 import React, { useContext, useState, useEffect } from 'react';
 import { AppContext } from '../../context/AppContext';
-import { Truck, HelpCircle, Phone, ArrowLeft, Search, ShoppingBag, Zap, Heart, Share2, Copy, Check, MapPin, MessageSquare } from 'lucide-react';
+import { Truck, HelpCircle, Phone, ArrowLeft, ShoppingBag, Zap, Heart, Share2, Copy, Check, MapPin, MessageSquare, Store } from 'lucide-react';
 import ProductCard from './ProductCard';
+import ProductGallery from './ProductGallery';
 import RichText from './RichText';
 import { availableFirst, categoryLabel, discountPercent, imageUrl } from '../../catalog';
 import { departmentsOf } from '../../departments';
 import { findCollection } from '../../collections';
 import { productHighlights } from '../../highlights';
 import { productQuestion, whatsappHref } from '../../contact';
-import { canBackorder, cartItemKey, maxQuantity } from '../../cart';
+import { canBackorder, cartItemKey, maxQuantity, pickupPlace } from '../../cart';
 
 // Filler the CSV importer used to add to every product; says nothing about the item
 const FILLER_SPECS = ['high clinical grade durability', 'certified patient safety'];
@@ -26,11 +27,6 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
   // Pincode Estimator State
   const [checkPincode, setCheckPincode] = useState('');
   const [pincodeResult, setPincodeResult] = useState({ checked: false });
-
-  // Interactive Lens Zoom and Gallery states
-  const [activeImageIndex, setActiveImageIndex] = useState(0);
-  const [isZoomed, setIsZoomed] = useState(false);
-  const [zoomPos, setZoomPos] = useState({ x: 50, y: 50 });
 
   // Sticky bar state
   const [showStickyBar, setShowStickyBar] = useState(false);
@@ -63,7 +59,6 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
         setSelectedVariant('');
       }
       setQuantity(1);
-      setActiveImageIndex(0);
       setActiveTabTab('description');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -76,7 +71,6 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
       if (found) {
         setProduct(found);
           setSelectedProductId(e.detail);
-        setActiveImageIndex(0);
       }
     };
     window.addEventListener('selectProduct', handleSelect);
@@ -135,19 +129,6 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
     showToast(`Added ${quantity} to cart`, 'success');
   };
 
-  // Magnifier Zoom Handlers
-  const handleMouseMove = (e) => {
-    const { left, top, width, height } = e.currentTarget.getBoundingClientRect();
-    const x = Math.max(0, Math.min(100, ((e.clientX - left) / width) * 100));
-    const y = Math.max(0, Math.min(100, ((e.clientY - top) / height) * 100));
-    setZoomPos({ x, y });
-    setIsZoomed(true);
-  };
-
-  const handleMouseLeave = () => {
-    setIsZoomed(false);
-  };
-
   const discountPct = discountPercent(product);
   const department = departmentsOf(product).find(d => findCollection(d, layout));
   const category = department ? findCollection(department, layout).name : categoryLabel(product.category);
@@ -199,82 +180,7 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
       {/* Main product box */}
       <div className="pdp-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '3rem', marginBottom: '3rem' }}>
         
-        {/* Left Column: Image Gallery + Cursor Zoom */}
-        <div className="pdp-gallery-container" style={{ display: 'flex', flexDirection: 'column', gap: '1rem', alignItems: 'center' }}>
-          
-          {/* Main Interactive Zoom Box (Centered) */}
-          <div 
-            onMouseMove={handleMouseMove}
-            onMouseLeave={handleMouseLeave}
-            className="pdp-main-img-box"
-            style={{
-              width: '100%',
-              maxWidth: '500px',
-              height: '400px',
-              border: '1px solid hsl(var(--border))',
-              borderRadius: '12px',
-              overflow: 'hidden',
-              backgroundColor: 'white',
-              position: 'relative',
-              cursor: 'zoom-in',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              margin: '0 auto'
-            }}
-          >
-            <img 
-              src={imageUrl(galleryImages[activeImageIndex] || product.image, 1000)} 
-              alt={product.title} 
-              style={{
-                maxWidth: '90%',
-                maxHeight: '90%',
-                objectFit: 'contain',
-                transition: isZoomed ? 'transform 0.08s ease-out' : 'transform 0.25s ease-out',
-                transform: isZoomed ? 'scale(2.2)' : 'scale(1)',
-                transformOrigin: `${zoomPos.x}% ${zoomPos.y}%`
-              }} 
-            />
-          </div>
-
-          {/* Gallery Thumbnails Row (Centered Directly Underneath Main Image) */}
-          {galleryImages.length > 1 && (
-            <div className="pdp-thumbnails-row" style={{ display: 'flex', gap: '0.65rem', alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap', width: '100%', marginTop: '0.25rem' }}>
-              {galleryImages.map((imgUrl, i) => (
-                <div 
-                  key={i}
-                  onClick={() => setActiveImageIndex(i)}
-                  className={`pdp-thumbnail-item ${activeImageIndex === i ? 'active' : ''}`}
-                  style={{
-                    width: '64px',
-                    height: '64px',
-                    borderRadius: '8px',
-                    overflow: 'hidden',
-                    border: activeImageIndex === i ? '2px solid hsl(var(--primary))' : '1px solid hsl(var(--border))',
-                    cursor: 'pointer',
-                    backgroundColor: '#ffffff',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    boxShadow: activeImageIndex === i ? '0 0 0 2px hsl(var(--primary) / 0.2)' : 'none',
-                    transition: 'all 0.2s ease-in-out'
-                  }}
-                >
-                  <img 
-                    src={imageUrl(imgUrl, 150)} 
-                    alt={`Thumbnail ${i + 1}`} 
-                    style={{ maxWidth: '92%', maxHeight: '92%', objectFit: 'contain' }} 
-                  />
-                </div>
-              ))}
-            </div>
-          )}
-
-          <div className="pdp-zoom-hint">
-            <Search size={14} aria-hidden="true" /> Hover over the image to zoom
-          </div>
-
-        </div>
+        <ProductGallery key={product.id} images={galleryImages} title={product.title} />
 
         {/* Right Column: Purchasing details */}
         <div>
@@ -364,6 +270,9 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
               <div role="status" style={{ marginTop: '0.6rem', fontSize: '0.85rem', color: pincodeResult.isChennai ? 'hsl(var(--primary))' : '#475569', fontWeight: '600' }}>
                 {pincodeResult.text}
               </div>
+            )}
+            {pickupPlace(storeSettings) && (
+              <div className="pdp-pickup"><Store size={16} aria-hidden="true" /> Or collect it free from {pickupPlace(storeSettings)}</div>
             )}
           </div>
 
