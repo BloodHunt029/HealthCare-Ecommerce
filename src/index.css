@@ -931,16 +931,17 @@ input:checked + .toggle-slider:before {
 /* Home page: every category at a glance */
 .department-grid { --across: 6; --gap: 1rem; display: flex; flex-wrap: wrap; justify-content: center; gap: 1.5rem var(--gap); }
 .department-tile { flex: 0 0 calc((100% - (var(--across) - 1) * var(--gap)) / var(--across)); min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 0.6rem; padding: 0.25rem; border-radius: 12px; text-align: center; }
-.department-photo { display: flex; align-items: center; justify-content: center; width: 100%; max-width: 135px; aspect-ratio: 1; border-radius: 50%; overflow: hidden; background: #ffffff; border: 1px solid hsl(var(--border)); transition: border-color 0.2s ease; }
-.department-photo img { width: 70%; height: 70%; object-fit: contain; }
+.department-photo { display: flex; align-items: center; justify-content: center; width: 100%; max-width: 170px; aspect-ratio: 1; border-radius: 50%; overflow: hidden; background: #ffffff; border: 1px solid hsl(var(--border)); transition: border-color 0.2s ease; }
+.department-photo img { width: 74%; height: 74%; object-fit: contain; }
 .department-tile:hover .department-photo { border-color: hsl(var(--primary)); }
-.department-name { max-width: 150px; font-size: 0.875rem; font-weight: 700; line-height: 1.3; color: hsl(var(--text-main)); }
+.department-name { max-width: 180px; font-size: 1rem; font-weight: 700; line-height: 1.3; color: hsl(var(--text-main)); }
 @media (max-width: 900px) { .department-grid { --across: 4; } }
 .department-grid.compact { --across: 3; --gap: 0.5rem; row-gap: 1.1rem; }
 @media (max-width: 600px) {
   .department-grid { --across: 3; --gap: 0.5rem; row-gap: 1.1rem; }
-  .department-photo { max-width: 92px; }
-  .department-name { font-size: 0.8rem; }
+  .department-tile { padding: 0; }
+  .department-photo { max-width: 112px; }
+  .department-name { font-size: 0.875rem; }
 }
 
 .banner-products { position: relative; z-index: 2; display: grid; grid-template-columns: repeat(2, minmax(0, 200px)); gap: 1rem; }
