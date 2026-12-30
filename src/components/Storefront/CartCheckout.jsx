@@ -253,7 +253,12 @@ export function Checkout({ setActiveTab, onNavigate }) {
           setBusy(false);
         }
       },
-      modal: { ondismiss: () => setBusy(false) }
+      modal: {
+        ondismiss: () => {
+          setBusy(false);
+          setFailure({ message: "You closed the payment window before the payment was confirmed. Press the pay button to try again. If money has left your account, please don't pay again: contact us first." });
+        }
+      }
     });
     rzp.on('payment.failed', (resp) => {
       showToast(`Payment failed: ${resp?.error?.description || 'please try again or use another method'}.`, 'error', 6000);
