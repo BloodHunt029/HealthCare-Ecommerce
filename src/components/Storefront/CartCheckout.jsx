@@ -1,6 +1,7 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ShoppingBag, Trash2, ArrowRight, CheckCircle2, X, MessageSquare, Store, Truck, Printer, Minus, Plus, Phone, Lock } from 'lucide-react';
 import { AppContext } from '../../context/AppContext';
+import { trackItems } from '../../tracking';
 import { callFunction } from '../../config/firebase';
 import { formatPrice } from '../../catalog';
 import { cartLines, cartTotals, checkoutErrors, couponProblem, mobileNumber, paymentMethods, pickupPlace, storeUpiId } from '../../cart';
@@ -227,6 +228,7 @@ export function Checkout({ setActiveTab, onNavigate }) {
     setPlacedOrder(order);
     setPendingPayment(null);
     recordPlacedOrder(order);
+    trackItems('purchase', order.items, { transaction_id: String(order.id), value: Number(order.total) || 0 });
     clearCart();
     window.scrollTo(0, 0);
   };
@@ -452,7 +454,7 @@ export function Checkout({ setActiveTab, onNavigate }) {
             {busy ? 'Please wait…' : <><Lock size={16} aria-hidden="true" /> {paymentMethod === 'razorpay' ? `Pay ${formatPrice(totals.total)}` : `Place order: ${formatPrice(totals.total)}`}</>}
           </button>
           {storeSettings?.enableWhatsappOrders !== false && !failure && !cartProblem && !couponNow && (
-            <a className="btn btn-whatsapp btn-wide" target="_blank" rel="noopener noreferrer" href={whatsappHref(storeSettings, orderText())}>
+            <a className="btn btn-whatsapp btn-wide" data-counted onClick={() => trackItems('generate_lead', lines, { method: 'WhatsApp order', value: totals.total })} target="_blank" rel="noopener noreferrer" href={whatsappHref(storeSettings, orderText())}>
               <MessageSquare size={18} aria-hidden="true" /> Order on WhatsApp
             </a>
           )}

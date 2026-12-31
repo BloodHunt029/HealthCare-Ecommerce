@@ -8,6 +8,7 @@ import { DEFAULT_PICKUP_ADDRESS, hasOptions } from '../cart';
 import { db, auth, serverTimestamp, deleteField, doc, setDoc, getDoc, getDocs, getDocsFromServer, arrayUnion, runTransaction, callFunction, writeBatch, onSnapshot, collection, deleteDoc, onIdTokenChanged, signOut, query, where } from '../config/firebase';
 import { PUBLISHED_STATUS, isPublished, withoutCost, deduplicateProducts, applyChanges, allCopyIds } from '../catalog';
 import { withStoreName, withProductBrand } from '../storeName';
+import { track, trackItems } from '../tracking';
 import { applyDocs, changedSince, clearCopies, isUsable, readCopy, saveCopy } from '../staffCatalog';
 import { changedFields, layoutFromSettings } from '../storeSettings';
 import { CheckCircle2, AlertTriangle, X, Info } from 'lucide-react';
@@ -817,6 +818,7 @@ export const AppProvider = ({ children }) => {
   };
 
   const addToCart = (product, qty = product.qty || 1, options = {}) => {
+    trackItems('add_to_cart', [{ ...product, qty }]);
     setCart(prev => {
       const type = options.type || product.type || 'buy';
       const variant = product.variant || options.variant || null;
@@ -840,6 +842,7 @@ export const AppProvider = ({ children }) => {
   };
 
   const removeFromCart = (cartItemIdOrId) => {
+    trackItems('remove_from_cart', cart.filter(i => (i.cartItemId || getCartItemId(i)) === cartItemIdOrId || i.id === cartItemIdOrId));
     setCart(prev => prev.filter(i => (i.cartItemId || getCartItemId(i)) !== cartItemIdOrId && i.id !== cartItemIdOrId));
   };
 
@@ -1114,6 +1117,7 @@ export const AppProvider = ({ children }) => {
     const tooLong = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Saving took too long')), 15000); });
     try {
       await Promise.race([setDoc(doc(db, 'healthcare_leads', newLead.id), newLead), tooLong]);
+      track('generate_lead', { method: 'Callback request' });
     } catch (err) {
       console.error('Firestore save error for lead:', err);
       throw err;

@@ -10,6 +10,7 @@ import { slugify } from '../../collections';
 import {
   DESIGN_LIMIT, SECTIONS, SECTION_LOOK, SITE, changeSection, designSize, fontHref, freeSlug, newId, pageProblem, sectionType, sectionValues, sitePages, siteValue, themeOf
 } from '../../design';
+import { isTrackingId } from '../../tracking';
 import Catalog from '../Storefront/Catalog';
 import CustomPage from '../Storefront/CustomPage';
 import Footer from '../Storefront/Footer';
@@ -25,7 +26,7 @@ import { earlierVersions, rememberVersion, useDesign } from './useDesign';
 
 const WIDTHS = [['computer', 'Computer', Monitor, 1366], ['tablet', 'Tablet', Tablet, 820], ['phone', 'Phone', Smartphone, 390]];
 const PAGES = [['home', 'Home page'], ['catalog', 'Product list'], ['product', 'Product page'], ['services', 'Care services'], ['faq', 'Help']];
-const EVERYWHERE = ['theme', 'header', 'announcement', 'menu', 'footer', 'search', 'extras'];
+const EVERYWHERE = ['theme', 'header', 'announcement', 'menu', 'footer', 'search', 'visitors', 'extras'];
 const GROUPS = ['Banners', 'Products', 'Text and photos', 'Trust and help'];
 const nothing = () => {};
 const move = (list, from, to) => { const next = [...list]; next.splice(to, 0, ...next.splice(from, 1)); return next; };
@@ -170,7 +171,8 @@ export default function OnlineStore({ setActiveAdminTab }) {
 
   const save = async () => {
     const problem = pages.map(p => { const why = pageProblem(p, pages); return why && `${p.title || 'New page'}: ${why}`; }).find(Boolean)
-      || ((draft.navigationTabs || []).some(t => !t.label?.trim()) && 'Menu: every link needs a text.');
+      || ((draft.navigationTabs || []).some(t => !t.label?.trim()) && 'Menu: every link needs a text.')
+      || (draft.visitorsId && !isTrackingId(draft.visitorsId) && 'Visitor counts: the ID looks like G-AB12CD34EF. Copy it from your data stream in Google Analytics.');
     if (problem) return showToast(`Error: ${problem}`, 'error', 7000);
     const done = { ...design.changes };
     if (done.sectionContent) {
@@ -255,7 +257,7 @@ export default function OnlineStore({ setActiveAdminTab }) {
           <PanelHead title={group.name} onBack={() => setOpen(null)} />
           {group.hide && hideSwitch(group.hide)}
           {group.fields.map(f => <DesignField key={f.key} field={f} layout={draft} value={siteValue(draft, f.key, storeSettings)} onChange={(value, tag) => change(() => ({
-            [f.key]: value, ...(f.key === 'themeColors' && { themeColor: '' }) // a ready-made colour replaces the own one
+            [f.key]: f.key === 'visitorsId' ? value.trim().toUpperCase() : value, ...(f.key === 'themeColors' && { themeColor: '' }) // a ready-made colour replaces the own one
           }), tag && `${f.key}/${tag}`)} />)}
           {group.manage && manage(group.manage)}
         </div>

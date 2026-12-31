@@ -48,7 +48,10 @@ export function whatsappLink(phone, text) {
   return number ? `https://wa.me/${number}?text=${encodeURIComponent(text)}` : null;
 }
 
+/** The address customers should use. The build checks which one really opens this site and writes it into the page. */
 export function siteOrigin(storeSettings) {
+  const built = typeof document !== 'undefined' && document.documentElement.dataset.site;
+  if (built) return built;
   const domain = String(storeSettings?.domain || '').replace(/^https?:\/\//, '').replace(/\/.*$/, '');
   if (domain) return `https://${domain}`;
   return typeof window !== 'undefined' ? window.location.origin : '';

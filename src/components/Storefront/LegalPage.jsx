@@ -2,13 +2,15 @@ import React, { useContext } from 'react';
 import { AppContext } from '../../context/AppContext';
 import { pickupPlace } from '../../cart';
 import { LEGAL_PAGES } from '../../routing';
+import { isTrackingId } from '../../tracking';
+import { VisitChoice } from './VisitCounter';
 
 // Policy pages built from Store Settings. These are starting drafts written for an Indian
 // online seller of medical equipment (Consumer Protection (E-Commerce) Rules 2020, Digital
 // Personal Data Protection Act 2023). Have them reviewed by a lawyer before launch.
 
 function useStoreFacts() {
-  const { storeSettings: s = {} } = useContext(AppContext);
+  const { storeSettings: s = {}, layout } = useContext(AppContext);
   const address = [s.addressLine1, s.addressLine2, s.city, s.state && s.pincode ? `${s.state} ${s.pincode}` : s.state || s.pincode, s.country]
     .filter(Boolean).join(', ');
   return {
@@ -32,7 +34,8 @@ function useStoreFacts() {
     freeShipping: Number(s.freeShippingThreshold || 0),
     effective: s.policyEffectiveDate || '',
     cod: s.enableCod !== false,
-    online: s.enableRazorpay !== false
+    online: s.enableRazorpay !== false,
+    visitors: isTrackingId(layout?.visitorsId)
   };
 }
 
@@ -116,8 +119,10 @@ function Privacy({ f }) {
         'Order details: items, amounts, payment status and delivery status. We do not receive your card, UPI PIN or net-banking credentials; payments are handled by Razorpay.',
         'Account details if you create an account: your email, sign-in provider (for example Google), saved addresses and wishlist.',
         'Callback and enquiry requests: name, phone, pincode and what you need help with.',
-        'Technical data: device and browser information and security signals used to protect checkout from abuse (Google reCAPTCHA / Firebase App Check).'
+        'Technical data: device and browser information and security signals used to protect checkout from abuse (Google reCAPTCHA / Firebase App Check).',
+        f.visitors && 'Visit details, only if you agree: pages and products viewed, search words, shopping steps, order number and value, how you found us, device type and approximate location.'
       ]} />
+      {f.visitors && <VisitChoice />}
       <H>Why we use it</H>
       <UL items={[
         'To process, deliver and support your orders, issue GST invoices and handle returns and refunds.',
@@ -130,6 +135,7 @@ function Privacy({ f }) {
       <UL items={[
         'Payment processing: Razorpay.',
         'Hosting, database and sign-in: Google Firebase / Google Cloud.',
+        f.visitors && 'Visitor counts, only if you agree: Google Analytics, which uses cookies and may process this data outside India. We do not use it for advertising.',
         'Delivery partners, who receive only what they need to deliver your order.',
         'Government authorities, where the law requires it.'
       ]} />

@@ -10,6 +10,7 @@ import HelpPage from './components/Storefront/HelpPage';
 import UserPortal from './components/Storefront/UserPortal';
 import SEOManager from './components/Storefront/SEOManager';
 import HelpButton from './components/Storefront/HelpButton';
+import VisitCounter from './components/Storefront/VisitCounter';
 import OrderTracking from './components/Storefront/OrderTracking';
 import LegalPage from './components/Storefront/LegalPage';
 import Footer from './components/Storefront/Footer';
@@ -283,7 +284,10 @@ function AppContent() {
         /* ================= STOREFRONT MODE ================= */
         <>
           <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to main content</a>
-          <SEOManager activeTab={activeTab} selectedProductId={selectedProductId} legalPage={legalPage} pageSlug={pageSlug} />
+          <SEOManager activeTab={activeTab} selectedProductId={selectedProductId} legalPage={legalPage} pageSlug={pageSlug} ready={!pendingProductSlug && !pendingCollectionSlug} />
+          <VisitCounter activeTab={activeTab} ready={!pendingProductSlug && !pendingCollectionSlug}
+            product={activeTab === 'catalog' && selectedProductId ? products.find(p => p.id === selectedProductId) : null}
+            page={[activeTab, activeTab === 'catalog' && (selectedProductId || currentCategory), legalPage, pageSlug].join('|')} />
           <Navbar 
             activeTab={activeTab} 
             setActiveTab={setActiveTab} 

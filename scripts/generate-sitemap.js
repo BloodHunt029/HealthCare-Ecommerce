@@ -1,21 +1,25 @@
 #!/usr/bin/env node
-// Writes dist/sitemap.xml, dist/robots.txt and dist/catalog.json after `vite build`.
+// Writes dist/sitemap.xml, dist/robots.txt, dist/catalog.json and one HTML file per page after `vite build`.
 //
 // Published products are read from Firestore (public read, via the REST API, so no credentials are
 // needed). Shoppers load their products from catalog.json (see src/catalog.js).
 // If Firestore can't be reached, a hosted build fails, so the previous version of the site stays up
 // instead of one without products. On your own computer it is only a warning.
 //
-// Site address: SITE_URL env var (e.g. https://health-care-ecommerce.vercel.app), else the domain in Store Settings,
-// else health-care-ecommerce.vercel.app.
+// The HTML files hold each page's title, text and picture for WhatsApp, Facebook and Google (see
+// src/pageInfo.js). Pages without one, such as a product added since, get index.html from vercel.json.
+//
+// Site address: SITE_URL env var (e.g. https://health-care-ecommerce.vercel.app), else the domain in Store Settings
+// if this shop really opens there, else the project's own address on Vercel.
 
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { productSlug, LEGAL_PAGES } from '../src/routing.js';
 import { PUBLISHED_STATUS, deduplicateProducts, isPublished, productsInCollection, withoutCost } from '../src/catalog.js';
 import { storeCollections } from '../src/collections.js';
-import { withProductBrand } from '../src/storeName.js';
+import { withProductBrand, withStoreName } from '../src/storeName.js';
+import { htmlFor, pageInfo } from '../src/pageInfo.js';
 import { sitePages } from '../src/design.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -82,12 +86,31 @@ async function loadFirestore(projectId) {
   return {
     savedAt,
     products,
-    settings: settings?.data || null,
-    layout: layout?.data || null
+    settings: withStoreName(settings?.data) || null,
+    layout: withStoreName(layout?.data) || null
   };
 }
 
 const xmlEscape = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+
+/** Does this shop open at that address? A domain that isn't connected yet would send Google and customers nowhere. */
+async function opensShop(address) {
+  try {
+    const list = await (await fetch(`${address}/catalog.json`, { signal: AbortSignal.timeout(8000) })).json();
+    return Array.isArray(list.products);
+  } catch { return false; }
+}
+
+const withHttps = (address) => String(address).trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/^/, 'https://');
+async function siteAddress(env, settings) {
+  if (env.SITE_URL) return withHttps(env.SITE_URL);
+  const usual = withHttps(process.env.VERCEL_PROJECT_PRODUCTION_URL || 'health-care-ecommerce.vercel.app');
+  if (!settings?.domain) return usual;
+  const chosen = withHttps(settings.domain);
+  if (chosen === usual || await opensShop(chosen)) return chosen;
+  console.warn(`site address: ${chosen} (Store Settings) does not open this shop, so ${usual} is used`);
+  return usual;
+}
 
 async function main() {
   if (!existsSync(distDir)) {
@@ -107,10 +130,11 @@ async function main() {
 
   // Same rules as the storefront: only published products, one entry each
   const products = deduplicateProducts(live.products.filter(isPublished));
+  const shown = products.map(({ _updated, ...p }) => withProductBrand(withoutCost(p)));
   if (products.length) {
     writeFileSync(path.join(distDir, 'catalog.json'), JSON.stringify({
       savedAt: live.savedAt,
-      products: products.map(({ _updated, ...p }) => withProductBrand(withoutCost(p)))
+      products: shown
     }));
     console.log(`catalogue: saved ${products.length} published products to dist/catalog.json`);
   } else if (process.env.VERCEL || process.env.CI) {
@@ -119,8 +143,7 @@ async function main() {
     return;
   }
 
-  const domain = (env.SITE_URL || (live.settings?.domain ? `https://${live.settings.domain}` : 'https://health-care-ecommerce.vercel.app'))
-    .replace(/\/+$/, '').replace(/^(?!https?:\/\/)/, 'https://');
+  const domain = await siteAddress(env, live.settings);
 
   const collections = new Map(); // slug -> true
   for (const c of storeCollections(live.layout)) {
@@ -140,7 +163,6 @@ async function main() {
     })),
     ...sitePages(live.layout).filter(p => !p.hidden).map(p => ({ loc: `/pages/${p.slug}`, priority: '0.5', changefreq: 'monthly' })),
     { loc: '/services', priority: '0.6', changefreq: 'monthly' },
-    { loc: '/blog', priority: '0.5', changefreq: 'weekly' },
     { loc: '/faq', priority: '0.5', changefreq: 'monthly' },
     ...Object.keys(LEGAL_PAGES).map(key => ({ loc: `/pages/${key}`, priority: '0.2', changefreq: 'yearly' }))
   ];
@@ -165,9 +187,31 @@ async function main() {
     ''
   ].join('\n'));
   console.log(`sitemap: wrote ${seen.size} URLs for ${domain} to dist/sitemap.xml and dist/robots.txt`);
+
+  // One HTML file per page
+  const index = path.join(distDir, 'index.html');
+  const template = readFileSync(index, 'utf8');
+  const facts = { products: shown, layout: live.layout, settings: live.settings, site: domain };
+  const write = (address, route) => {
+    const file = path.join(distDir, ...address.split('/').filter(Boolean), 'index.html');
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, htmlFor(template, pageInfo(route, facts), domain));
+  };
+  const safe = (slug) => /^[a-z0-9][a-z0-9_-]{0,180}$/.test(slug); // becomes a folder name
+  let count = 0;
+  const page = (address, route) => { write(address, route); count++; };
+  for (const product of shown) if (safe(productSlug(product))) page(`/products/${productSlug(product)}`, { tab: 'catalog', product });
+  for (const c of storeCollections(live.layout)) if (safe(c.slug) && collections.has(c.slug)) page(`/collections/${c.slug}`, { tab: 'catalog', category: c.name });
+  page('/collections/all', { tab: 'catalog', category: 'All' });
+  for (const tab of ['services', 'blog', 'faq']) page(`/${tab}`, { tab });
+  for (const key of Object.keys(LEGAL_PAGES)) page(`/pages/${key}`, { tab: 'legal', legalPage: key });
+  for (const p of sitePages(live.layout)) if (safe(p.slug) && !p.hidden) page(`/pages/${p.slug}`, { tab: 'page', pageSlug: p.slug });
+  // Last: index.html is also sent for addresses without a file, so it doesn't name an address of its own
+  writeFileSync(index, htmlFor(template, { ...pageInfo({ tab: 'home' }, facts), canonical: '' }, domain));
+  console.log(`pages: wrote ${count + 1} HTML files with their own title, text and picture`);
 }
 
 main().catch((err) => {
-  // Never fail the site build over the sitemap
+  // Never fail the site build over the sitemap or page details: the shop works without them
   console.warn('sitemap: skipped:', err.message);
 });

@@ -1,6 +1,7 @@
 import React, { useContext, useState, useEffect, useMemo } from 'react';
 import { AppContext } from '../../context/AppContext';
 import { siteValue } from '../../design';
+import { reportedSearch, track } from '../../tracking';
 import { SlidersHorizontal, X } from 'lucide-react';
 import ProductCard, { ProductGridLoading } from './ProductCard';
 import { availableFirst, brandKey, correctedSearch, discountPercent, productsInCollection, searchProducts } from '../../catalog';
@@ -167,6 +168,14 @@ export default function Catalog({ setSelectedProductId, initialSearchVal }) {
     inStockOnly && { label: 'In stock', clear: () => setInStockOnly(false) },
     searchQuery.trim() && { label: `"${searchQuery}"`, clear: () => setSearchQuery('') }
   ].filter(Boolean);
+
+  // Reported once typing has stopped
+  useEffect(() => {
+    const term = reportedSearch(searchQuery);
+    if (term.length < 3 || !productsLoaded) return;
+    const timer = setTimeout(() => track('search', { search_term: term, results: sortedProducts.length }), 1500);
+    return () => clearTimeout(timer);
+  }, [searchQuery, productsLoaded, sortedProducts.length]);
 
   const perPage = Math.max(1, Number(displayPerPage) || 20);
   const totalPages = Math.ceil(sortedProducts.length / perPage) || 1;

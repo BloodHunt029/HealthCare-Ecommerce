@@ -293,6 +293,11 @@ export const SITE = {
       { key: 'siteIcon', label: 'Small picture in the browser tab', type: 'image', logo: true }
     ]
   },
+  visitors: {
+    name: 'Visitor counts',
+    fields: [{ key: 'visitorsId', label: 'Google Analytics ID', type: 'text', max: 20, default: '', placeholder: 'G-XXXXXXXXXX',
+      hint: 'Shows where shoppers come from, what they look at and where they leave. Create a free account at analytics.google.com, add a “Web” data stream for this website and copy its ID, which starts with G-. In that stream’s “Enhanced measurement”, open “Page views” and switch off “Page changes based on browser history events”, or pages are counted twice. Each visitor is asked first. Leave it empty to count nobody.' }]
+  },
   extras: { name: 'Help button', fields: [show('showHelpButton', 'Show the floating “Need help?” button')] }
 };
 

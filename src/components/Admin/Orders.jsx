@@ -1192,7 +1192,7 @@ export default function Orders({ startWith }) {
                 </button>
               )}
 
-              <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.5rem' }}>
                 {!['fulfilled', 'delivered', 'cancelled', 'awaiting_payment'].includes(selectedOrder.status) && (
                   <button 
                     className="btn btn-accent btn-sm" 
