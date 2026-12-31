@@ -24,7 +24,8 @@ function CartLines({ lines, disabled = false }) {
           <div className="cart-line-main">
             <div className="cart-line-title">{line.title}</div>
             {line.variant && <div className="cart-line-note">{line.optionName}: {line.variant}</div>}
-            <div className="cart-line-note">{formatPrice(line.price)} each</div>
+            <div className="cart-line-note">{line.price < line.fullPrice && <s>{formatPrice(line.fullPrice)}</s>} {formatPrice(line.price)} each{line.price < line.fullPrice && <span className="cart-line-saving"> (quantity price)</span>}</div>
+            {line.nextPrice && <div className="cart-line-note cart-line-saving">Add {line.nextPrice.more} more to pay {formatPrice(line.nextPrice.price)} each.</div>}
             {line.backorder && <div className="cart-line-note">On backorder: we will confirm the delivery date.</div>}
             {line.problem && <div className="field-error">{line.problem}</div>}
             <div className="cart-line-actions">
@@ -143,7 +144,7 @@ export function Checkout({ setActiveTab, onNavigate }) {
   } = useContext(AppContext);
   const lines = useCart();
 
-  const [form, setForm] = useState({ name: '', phone: '', email: '', address: '', city: '', pincode: '', pickup: false, gst: false, gstCompany: '', gstNumber: '' });
+  const [form, setForm] = useState({ name: '', phone: '', email: '', address: '', city: '', pincode: '', pickup: false, gst: false, gstCompany: '', gstNumber: '', note: '' });
   const [errors, setErrors] = useState({});
   const [chosenMethod, setChosenMethod] = useState(null);
   const [couponCode, setCouponCode] = useState('');
@@ -210,7 +211,8 @@ export function Checkout({ setActiveTab, onNavigate }) {
     form.phone.trim() && `Mobile: ${form.phone.trim()}`,
     pickup ? `I will collect it from ${pickupFrom}`
       : [form.address, form.city, form.pincode].some(v => v.trim()) && `Deliver to: ${[form.address, form.city, form.pincode].map(v => v.trim()).filter(Boolean).join(', ')}`,
-    form.gst && form.gstNumber.trim() && `GSTIN: ${form.gstNumber.trim()}`
+    form.gst && form.gstNumber.trim() && `GSTIN: ${form.gstNumber.trim()}`,
+    form.note.trim() && `Note: ${form.note.trim()}`
   ].filter(Boolean).join('\n');
 
   // What an online payment was started with (to reuse that payment if nothing changed)
@@ -303,6 +305,7 @@ export function Checkout({ setActiveTab, onNavigate }) {
         deliveryMethod: pickup ? 'pickup' : 'delivery',
         shippingAddress: pickup ? null : { address: form.address, city: form.city, pincode: form.pincode },
         gstDetails: form.gst ? { companyName: form.gstCompany, gstNumber: form.gstNumber } : null,
+        customerNote: form.note,
         paymentMethod
       }, { limitedUse: true });
 
@@ -383,6 +386,7 @@ export function Checkout({ setActiveTab, onNavigate }) {
               </label>
             )}
             </>}
+            <Field label="Note for your order" optional multiline rows={2} maxLength={300} placeholder={pickup ? 'For example: I will come in the evening' : 'For example: call before delivery, second floor, no lift'} {...field('note')} />
             <label className="check-row">
               <input type="checkbox" checked={form.gst} onChange={set('gst')} disabled={busy} /> I need a GST invoice for my business
             </label>
@@ -495,6 +499,7 @@ function OrderPlaced({ order, setActiveTab, onNavigate }) {
           <p>
             {isPickup(order) ? 'Collect from' : 'Deliver to'}: {[!isPickup(order) && (order.shippingAddress?.name || order.customerName), order.shippingAddress?.address, order.shippingAddress?.city, order.shippingAddress?.pincode].filter(Boolean).join(', ')}<br />
             Payment: {paid ? 'paid online' : order.paymentMethod === 'cod' ? (isPickup(order) ? 'pay at pickup' : 'cash on delivery') : 'UPI transfer, to be confirmed'}
+            {order.customerNote && <><br />Your note: {order.customerNote}</>}
           </p>
         </section>
 

@@ -1,11 +1,11 @@
 import React, { useContext } from 'react';
-import { Check, MessageSquare, Plus, ShoppingCart } from 'lucide-react';
+import { Check, Eye, MessageSquare, Plus, ShoppingCart } from 'lucide-react';
 import { AppContext } from '../../context/AppContext';
 import { productSlug } from '../../routing';
 import { categoryLabel, discountPercent, formatPrice } from '../../catalog';
-import { canBackorder, hasOptions, isRental, maxQuantity, priceRange } from '../../cart';
+import { bulkPrices, canBackorder, hasOptions, isRental, maxQuantity, priceRange } from '../../cart';
 import { rentQuestion, whatsappHref } from '../../contact';
-import { compareList, openCart, toggleCompare } from '../../deviceLists';
+import { compareList, openCart, quickView, toggleCompare } from '../../deviceLists';
 import ProductPhoto from './ProductPhoto';
 
 export default function ProductCard({ product, onOpen }) {
@@ -23,6 +23,12 @@ export default function ProductCard({ product, onOpen }) {
     e.preventDefault();
     onOpen(product.id);
   };
+  const openQuick = (e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    quickView(product.id);
+  };
+  const bulk = rental ? null : bulkPrices(product).find(t => t.qty <= max && t.off < price.from);
   const href = `/products/${encodeURIComponent(productSlug(product))}`;
 
   return (
@@ -39,8 +45,12 @@ export default function ProductCard({ product, onOpen }) {
             <strong>{price.varies && <small>From </small>}{formatPrice(price.from)}</strong>
             {off > 0 && !price.varies && <s>MRP {formatPrice(product.mrp)}</s>}
           </div>
+          {bulk && <span className="product-card-bulk">{formatPrice(bulk.off)} less each for {bulk.qty} or more</span>}
         </div>
       </a>
+      {!rental && (
+        <button type="button" className="quick-view-button" aria-label={`Quick view: ${product.title}`} onClick={openQuick}><Eye size={16} aria-hidden="true" /> <span>Quick view</span></button>
+      )}
       {!rental && (
         <button type="button" className={`compare-toggle${comparing ? ' on' : ''}`} aria-pressed={comparing} aria-label={`Compare ${product.title}`}
           onClick={() => { if (!toggleCompare(product.id)) showToast('You can compare 3 products. Remove one first.', 'info'); }}>
@@ -52,7 +62,7 @@ export default function ProductCard({ product, onOpen }) {
           <MessageSquare size={16} aria-hidden="true" /> Ask to rent
         </a>
       ) : hasOptions(product) && !soldOut ? (
-        <a className="btn btn-outline product-card-add" href={href} onClick={open} aria-label={`Choose options for ${product.title}`}>Choose options</a>
+        <a className="btn btn-outline product-card-add" href={href} onClick={openQuick} aria-label={`Choose options for ${product.title}`}>Choose options</a>
       ) : (
         <button
           type="button"

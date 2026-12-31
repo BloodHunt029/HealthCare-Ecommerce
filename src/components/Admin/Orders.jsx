@@ -2,7 +2,7 @@ import React, { useContext, useEffect, useState } from 'react';
 import { AppContext } from '../../context/AppContext';
 import { useShowPanel } from './useShowPanel';
 import { customerIndex } from '../../customers';
-import { findOption, hasOptions, mobileNumber } from '../../cart';
+import { findOption, hasOptions, mobileNumber, unitPrice } from '../../cart';
 import { callFunction } from '../../config/firebase';
 import { escapeHtml as esc, invoiceTax, productTax } from '../../tax';
 import OrderWhatsAppPanel from './OrderWhatsAppPanel';
@@ -111,7 +111,13 @@ export default function Orders({ startWith }) {
   };
 
   // Calculate Draft Order Financials
-  const draftSubtotal = draftItems.reduce((sum, item) => sum + (item.price * item.qty), 0);
+  // with the lower price for larger quantities, as on the website
+  const draftLines = draftItems.map(item => {
+    const product = products.find(p => p.id === item.id);
+    const together = draftItems.filter(i => i.id === item.id).reduce((n, i) => n + i.qty, 0);
+    return product ? { ...item, fullPrice: Number(item.price), price: unitPrice(product, item, together) } : item;
+  });
+  const draftSubtotal = draftLines.reduce((sum, item) => sum + (item.price * item.qty), 0);
   const draftTotal = Math.max(0, draftSubtotal - Number(discountAmount) + Number(shippingFee));
 
   // Toggle selection of product in Shopify Modal
@@ -237,7 +243,7 @@ export default function Orders({ startWith }) {
       customerName: name,
       customerEmail: customerEmail.trim(),
       customerPhone: phone,
-      items: draftItems.map(({ line: _line, ...item }) => item),
+      items: draftLines.map(({ line: _line, fullPrice: _fullPrice, ...item }) => item),
       subtotal: draftSubtotal,
       depositTotal: 0,
       discountAmount: Number(discountAmount) || 0,
@@ -377,8 +383,9 @@ export default function Orders({ startWith }) {
             <div>Address: ${esc(order.shippingAddress.address)}</div>
             <div>City: ${esc(order.shippingAddress.city)}</div>
             <div class="pincode">PIN: ${esc(order.shippingAddress.pincode)}</div>
+            ${order.customerNote ? `<div style="margin-top:12px;border:2px solid #000;padding:8px;white-space:pre-line"><strong>Note:</strong> ${esc(order.customerNote)}</div>` : ''}
             <hr/>
-            <div><strong>Items:</strong> ${order.items.map(i => `${esc(i.title)} (x${esc(i.qty)})`).join(', ')}</div>
+            <div><strong>Items:</strong> ${order.items.map(i => `${esc(i.title)}${i.variant ? `, ${esc(i.variant)}` : ''} (x${esc(i.qty)})`).join(', ')}</div>
           </div>
           <script>window.print();</script>
         </body>
@@ -596,7 +603,7 @@ export default function Orders({ startWith }) {
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                  {draftItems.map((item) => (
+                  {draftLines.map((item) => (
                     <div key={lineOf(item)} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.85rem', border: '1px solid #e2e8f0', borderRadius: '8px', backgroundColor: '#ffffff' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
                         <img src={item.image || undefined} alt="" style={{ width: '48px', height: '48px', objectFit: 'cover', borderRadius: '6px', backgroundColor: '#f1f5f9' }} />
@@ -611,7 +618,7 @@ export default function Orders({ startWith }) {
                               {(products.find(p => p.id === item.id)?.options || [{ name: item.variant, price: item.price }]).map(o => <option key={o.name} value={o.name}>{o.name} (₹{Number(o.price).toLocaleString('en-IN')}){o.soldOut ? ', sold out' : ''}</option>)}
                             </select>
                           )}
-                          <div style={{ fontSize: '0.75rem', color: '#64748b' }}>₹{item.price.toLocaleString('en-IN')} each</div>
+                          <div style={{ fontSize: '0.75rem', color: '#64748b' }}>₹{item.price.toLocaleString('en-IN')} each{item.price < item.fullPrice && ` (quantity price, usually ₹${item.fullPrice.toLocaleString('en-IN')})`}</div>
                         </div>
                       </div>
 
@@ -1109,7 +1116,7 @@ export default function Orders({ startWith }) {
                     <td className="tick"><Tick id={order.id} name={`order ${order.id}`} chosen={chosen} onChange={setChosen} /></td>
                     <td><button type="button" className="admin-link">{order.id}</button><small>{dayName(orderDay(order))}</small></td>
                     <td><strong>{order.customerName}</strong><small>{order.customerPhone}</small></td>
-                    <td>{itemCount(order)}<small>{order.orderType === 'rental' ? 'Rental' : isPickup(order) ? 'Store pickup' : 'Delivery'}</small></td>
+                    <td>{itemCount(order)}{order.customerNote && <span className="badge badge-warning note-badge" title={order.customerNote}>Note</span>}<small>{order.orderType === 'rental' ? 'Rental' : isPickup(order) ? 'Store pickup' : 'Delivery'}</small></td>
                     <td className="num"><strong>₹{Number(order.total || 0).toLocaleString('en-IN')}</strong></td>
                     <td><span className={`dot ${order.paymentStatus === 'paid' ? 'good' : order.status === 'cancelled' || ['failed', 'expired', 'refunded', 'partially_refunded'].includes(order.paymentStatus) ? 'off' : 'wait'}`}>{paymentLabel(order)}</span><small>{METHOD_NAMES[order.paymentMethod] || order.paymentMethod}</small></td>
                     <td><span className={`badge ${{ fulfilled: 'badge-success', delivered: 'badge-success', shipped: 'badge-primary', cancelled: 'badge-danger' }[order.status] || 'badge-warning'}`}>{statusName(order)}</span></td>
@@ -1144,6 +1151,8 @@ export default function Orders({ startWith }) {
                 <div>{[selectedOrder.shippingAddress?.address, selectedOrder.shippingAddress?.city, selectedOrder.shippingAddress?.pincode].filter(Boolean).join(', ') || 'No address given'}</div>
               </div>
             </div>
+
+            {selectedOrder.customerNote && <div className="customer-note"><strong>Note from the customer</strong>{selectedOrder.customerNote}</div>}
 
             {/* Order Items */}
             <div style={{ marginBottom: '1.25rem', fontSize: '0.85rem' }}>

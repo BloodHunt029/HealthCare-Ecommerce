@@ -101,6 +101,7 @@ export const placeOrder = onCall({ secrets: [RAZORPAY_KEY_SECRET], ...placeOrder
       deliveryMethod: details.deliveryMethod,
       shippingAddress: details.shippingAddress,
       gstDetails: details.gstDetails,
+      customerNote: details.customerNote,
       items: priced.items,
       subtotal: priced.subtotal,
       depositTotal: 0,

@@ -1,18 +1,20 @@
 import React, { useContext, useState, useEffect } from 'react';
 import { AppContext } from '../../context/AppContext';
-import { HelpCircle, Phone, ArrowLeft, ShoppingBag, Zap, Heart, Copy, Check, MapPin, MessageSquare, Store, Truck } from 'lucide-react';
+import { HelpCircle, Phone, ArrowLeft, ShoppingBag, Heart, Copy, Check, MapPin, MessageSquare, Store, Truck } from 'lucide-react';
 import ProductCard, { ProductMiniList, ProductPageLoading } from './ProductCard';
 import ProductGallery from './ProductGallery';
 import ProductPhoto from './ProductPhoto';
 import OptionPicker from './OptionPicker';
+import { BulkPrices, BuyButtons, BuyPrice } from './BuyBox';
+import useBuying from './useBuying';
 import RichText from './RichText';
 import { RecentlyViewed } from './HomeSections';
-import { availableFirst, categoryLabel, discountPercent, formatPrice } from '../../catalog';
+import { availableFirst, categoryLabel, formatPrice } from '../../catalog';
 import { departmentsOf } from '../../departments';
 import { findCollection } from '../../collections';
 import { productHighlights } from '../../highlights';
 import { backInStockRequest, phoneHref, productQuestion, rentQuestion, whatsappHref } from '../../contact';
-import { canBackorder, cartItemKey, findOption, hasOptions, isRental, maxQuantity, pickupPlace, priceRange } from '../../cart';
+import { canBackorder, hasOptions, isRental, maxQuantity, pickupPlace } from '../../cart';
 import { deliveryEstimate } from '../../delivery';
 import { goesWith } from '../../goesWith';
 import { openCart, rememberSeen } from '../../deviceLists';
@@ -25,12 +27,10 @@ const keepPincode = (value) => { try { window.localStorage.setItem(PINCODE_KEY, 
 const FILLER_SPECS = ['high clinical grade durability', 'certified patient safety'];
 
 export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
-  const { storeProducts: products, catalogSettled, cart, addToCart, updateCartQty, wishlist, toggleWishlist, storeSettings, layout, showToast } = useContext(AppContext);
+  const { storeProducts: products, catalogSettled, wishlist, toggleWishlist, storeSettings, layout, showToast } = useContext(AppContext);
   const [product, setProduct] = useState(null);
   
   // States
-  const [quantity, setQuantity] = useState(1);
-  const [selectedVariant, setSelectedVariant] = useState('');
   const [activeTabTab, setActiveTabTab] = useState('description'); // description | specs | video | qa
   const [copiedLink, setCopiedLink] = useState(false);
 
@@ -38,7 +38,12 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
   const [checkPincode, setCheckPincode] = useState(savedPincode);
   const [pincodeProblem, setPincodeProblem] = useState('');
   const [checkedPincode, setCheckedPincode] = useState(savedPincode);
-  const [optionProblem, setOptionProblem] = useState('');
+  const buying = useBuying(product, {
+    pickerId: 'product-options',
+    say: (message) => showToast(message, 'info'),
+    onAdded: openCart,
+    onBuyNow: () => setActiveTab('checkout')
+  });
 
   // Sticky bar state
   const [showStickyBar, setShowStickyBar] = useState(() => window.innerWidth <= 768);
@@ -62,10 +67,8 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
   useEffect(() => {
     const found = products.find(p => p.id === productId);
     if (found) {
-      setSelectedVariant('');
-      setOptionProblem('');
+      buying.start();
       rememberSeen(found.id);
-      setQuantity(1);
       setActiveTabTab('description');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -94,68 +97,10 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
     );
   }
 
-  const option = findOption(product, selectedVariant);
-  const range = priceRange(product);
-  const price = option ? Number(option.price) : range.from;
-  const mrp = option ? Number(option.mrp) || 0 : range.varies ? 0 : Number(product.mrp) || 0;
+  const { option, price, range, canBuy, add: handleAddToCart, buyNow: handleBuyNow } = buying;
   const rental = isRental(product);
-
-  const inCart = cart.filter(i => i.id === product.id).reduce((n, i) => n + i.qty, 0);
-  const canAdd = Math.max(0, maxQuantity(product) - inCart);
-
-  const cartItem = {
-    id: product.id,
-    title: product.title,
-    price,
-    type: 'buy',
-    qty: quantity,
-    image: product.image,
-    variant: option?.name || null,
-    rentDuration: null,
-    securityDeposit: 0
-  };
-
-  // A wrong size means a return, so nothing is chosen for the shopper
-  const optionMissing = () => {
-    if (!hasOptions(product) || option) return false;
-    setOptionProblem(`Please choose: ${String(product.optionName || 'Size').toLowerCase().replaceAll(' / ', ' and ')}.`);
-    const picker = document.getElementById('product-options');
-    picker?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    picker?.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
-    return true;
-  };
-
-  // Straight to checkout with the chosen quantity. Pressing it again after going back must not add more.
-  const handleBuyNow = () => {
-    if (optionMissing()) return;
-    const key = cartItemKey(cartItem);
-    const same = cart.find(i => cartItemKey(i) === key);
-    const most = maxQuantity(product) - inCart + (same?.qty || 0); // other sizes share the stock
-    if (quantity > most) {
-      showToast(most > 0 ? `You can buy at most ${most} of this` : `All ${maxQuantity(product)} in stock are already in your cart`, 'info');
-      setQuantity(Math.max(1, most));
-      return;
-    }
-    if (same) updateCartQty(key, quantity);
-    else addToCart(cartItem);
-    setActiveTab('checkout');
-  };
-
-  const handleAddToCart = () => {
-    if (optionMissing()) return;
-    if (quantity > canAdd) {
-      showToast(canBackorder(product) ? `At most ${maxQuantity(product)} per order` : canAdd === 0 ? `All ${maxQuantity(product)} in stock are already in your cart` : `Only ${canAdd} more in stock`, 'info');
-      setQuantity(Math.max(1, canAdd));
-      return;
-    }
-    addToCart(cartItem);
-    openCart();
-  };
-
-  const discountPct = discountPercent({ price, mrp });
   const department = departmentsOf(product).find(d => findCollection(d, layout));
   const category = department ? findCollection(department, layout).name : categoryLabel(product.category);
-  const canBuy = maxQuantity(product) > 0 && !rental && !(hasOptions(product) && product.options.every(o => o.soldOut));
   const onBackorder = canBackorder(product) && product.stock <= 0;
 
   const highlights = productHighlights(product);
@@ -213,12 +158,7 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
           <div className="pdp-kicker">{[product.brand, category].filter(Boolean).join(' • ')}</div>
           <h1 className="pdp-title">{product.title}</h1>
 
-          <div className="pdp-price" aria-live="polite">
-            <strong>{range.varies && !option && <small>From </small>}{formatPrice(price)}</strong>
-            {mrp > price && !rental && <s>MRP {formatPrice(mrp)}</s>}
-            {discountPct > 0 && !rental && <span className="pdp-saving">Save {formatPrice(mrp - price)} ({discountPct}%)</span>}
-            {!rental && <span className="pdp-gst">GST included</span>}
-          </div>
+          <BuyPrice buying={buying} rental={rental} />
 
           {highlights.length > 0 && (
             <dl className="pdp-highlights" aria-label="Key facts">
@@ -227,8 +167,7 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
           )}
 
           {hasOptions(product) && !rental && (
-            <OptionPicker key={product.id} product={product} value={selectedVariant} error={optionProblem}
-              onChange={(name) => { setSelectedVariant(name); if (name) setOptionProblem(''); }} />
+            <OptionPicker key={product.id} product={product} value={buying.variant} error={buying.optionProblem} onChange={buying.choose} />
           )}
 
           <ul className="pdp-status">
@@ -247,19 +186,15 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
           </ul>
 
           {canBuy && (
-            <div className="pdp-buy">
-              <div className="qty-stepper">
-                <button type="button" aria-label="Decrease quantity" disabled={quantity <= 1} onClick={() => setQuantity(q => Math.max(1, q - 1))}><span aria-hidden="true">−</span></button>
-                <span aria-label="Quantity">{quantity}</span>
-                <button type="button" aria-label="Increase quantity" disabled={quantity >= maxQuantity(product)} onClick={() => setQuantity(q => q + 1)}><span aria-hidden="true">+</span></button>
-              </div>
-              <button type="button" className="btn btn-outline pdp-add" onClick={handleAddToCart}><ShoppingBag size={18} aria-hidden="true" /> Add to Cart</button>
-              <button type="button" className={`btn btn-outline pdp-heart${wishlist.includes(product.id) ? ' on' : ''}`} onClick={() => toggleWishlist(product.id)}
-                aria-label={wishlist.includes(product.id) ? 'Remove from wishlist' : 'Add to wishlist'}>
-                <Heart size={20} fill={wishlist.includes(product.id) ? 'currentColor' : 'none'} aria-hidden="true" />
-              </button>
-              <button type="button" className="btn btn-primary btn-wide" onClick={handleBuyNow}><Zap size={18} aria-hidden="true" /> Buy Now</button>
-            </div>
+            <>
+              <BulkPrices buying={buying} />
+              <BuyButtons buying={buying}>
+                <button type="button" className={`btn btn-outline pdp-heart${wishlist.includes(product.id) ? ' on' : ''}`} onClick={() => toggleWishlist(product.id)}
+                  aria-label={wishlist.includes(product.id) ? 'Remove from wishlist' : 'Add to wishlist'}>
+                  <Heart size={20} fill={wishlist.includes(product.id) ? 'currentColor' : 'none'} aria-hidden="true" />
+                </button>
+              </BuyButtons>
+            </>
           )}
 
           {rental && (

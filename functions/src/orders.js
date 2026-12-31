@@ -265,6 +265,7 @@ export function publicOrderSummary(order) {
     deliveryMethod: order.deliveryMethod || 'delivery',
     shippingAddress: order.shippingAddress,
     gstDetails: order.gstDetails || null,
+    customerNote: order.customerNote || null,
     orderType: 'buy',
     timeline: order.timeline || []
   };

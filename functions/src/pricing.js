@@ -25,6 +25,12 @@ export const findOption = (product, name) => (hasOptions(product) && product.opt
 /** Hired out by phone or WhatsApp, never sold through the cart. */
 export const isRental = (product) => /\brent(al)?\b/i.test(product?.title || '');
 
+// Lower prices for larger quantities: product.bulkPrices = [{ qty, off }], `off` rupees less for each piece.
+// The highest quantity reached counts. Same rule as src/cart.js; functions/test/cart.test.js compares them.
+export const bulkOff = (product, qty) => (Array.isArray(product?.bulkPrices) ? product.bulkPrices : [])
+  .filter(t => Number.isInteger(t?.qty) && t.qty >= 2 && t.qty <= qty && Number(t.off) > 0)
+  .sort((a, b) => a.qty - b.qty).at(-1)?.off || 0;
+
 const toPaise = (rupees) => Math.round(Number(rupees) * 100);
 const toRupees = (paise) => Math.round(paise) / 100;
 
@@ -117,10 +123,12 @@ export function priceOrder({ items, products, discounts, settings, couponCode, p
     const option = findOption(product, l.variant);
     if (hasOptions(product) && !option) throw new PricingError('failed-precondition', `Please choose a size or type for "${product.title}".`);
     if (option?.soldOut) throw new PricingError('failed-precondition', `"${product.title}" (${option.name}) is out of stock.`);
-    const pricePaise = toPaise(option ? option.price : product.price);
-    if (!Number.isFinite(pricePaise) || pricePaise <= 0) {
+    const fullPaise = toPaise(option ? option.price : product.price);
+    if (!Number.isFinite(fullPaise) || fullPaise <= 0) {
       throw new PricingError('failed-precondition', `"${product.title}" has no valid price.`);
     }
+    const offPaise = toPaise(bulkOff(product, qtyByProduct.get(l.id))); // sizes of one product count together
+    const pricePaise = offPaise < fullPaise ? fullPaise - offPaise : fullPaise;
     const lineTotalPaise = pricePaise * l.qty;
     subtotalPaise += lineTotalPaise;
     return {
@@ -176,7 +184,7 @@ export function priceOrder({ items, products, discounts, settings, couponCode, p
 
 const clean = (v, max) => String(v ?? '').trim().substring(0, max);
 
-export function validateCheckoutDetails({ customer, shippingAddress, gstDetails, deliveryMethod }, settings) {
+export function validateCheckoutDetails({ customer, shippingAddress, gstDetails, deliveryMethod, customerNote }, settings) {
   const pickup = deliveryMethod === 'pickup';
   const place = pickup ? pickupPlace(settings) : '';
   const name = clean(customer?.name, 100);
@@ -217,7 +225,8 @@ export function validateCheckoutDetails({ customer, shippingAddress, gstDetails,
     deliveryMethod: pickup ? 'pickup' : 'delivery',
     // For pickup this is the shop's own address, as it was when the order was placed
     shippingAddress: pickup ? { name, phone, address: place, city: '', pincode: '' } : { name, phone, address, city, pincode },
-    gstDetails: gst
+    gstDetails: gst,
+    customerNote: clean(customerNote, 300) || null
   };
 }
 

@@ -30,5 +30,8 @@ export const rememberSeen = (id) => {
 };
 export const pick = (ids, products) => ids.map(id => products.find(p => String(p.id) === id)).filter(Boolean);
 
+/** Shows a product over the page (QuickView.jsx listens). */
+export const quickView = (id) => window.dispatchEvent(new CustomEvent('quickView', { detail: id }));
+
 /** Slides the cart open (App.jsx listens). */
 export const openCart = () => window.dispatchEvent(new CustomEvent('openCart'));

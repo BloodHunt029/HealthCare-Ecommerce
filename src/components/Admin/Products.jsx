@@ -13,6 +13,7 @@ import { productSlug } from '../../routing';
 import { BulkBar, PageHead, Pager, SearchField, Tabs, Tick, TickAll } from './ListTools';
 import DescriptionEditor from './DescriptionEditor';
 import ProductPhoto from '../Storefront/ProductPhoto';
+import BulkPriceEditor, { bulkProblem } from './BulkPriceEditor';
 import { Plus, Edit2, Trash2, Eye, ArrowLeft, Upload, Download, FileText, CheckCircle, ChevronUp, ChevronDown, ChevronLeft, Star, X } from 'lucide-react';
 
 const plainText = (html) => String(html || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
@@ -52,6 +53,7 @@ export default function Products({ startWith }) {
 
   const [options, setOptions] = useState([]); // sizes, packs or colours: see ProductOptions
   const [optionName, setOptionName] = useState('Size');
+  const [bulk, setBulk] = useState([]); // lower prices for larger quantities: see BulkPriceEditor
   const [price, setPrice] = useState(0);
   const [mrp, setMrp] = useState(0);
   const [gstRate, setGstRate] = useState(''); // empty: the store's default rate
@@ -109,6 +111,7 @@ export default function Products({ startWith }) {
 
     setOptions(Array.isArray(prod.options) ? prod.options : []);
     setOptionName(prod.optionName || 'Size');
+    setBulk(Array.isArray(prod.bulkPrices) ? prod.bulkPrices : []);
     setPrice(prod.price);
     setMrp(prod.mrp || 0);
     setGstRate(prod.gstRate ?? '');
@@ -156,6 +159,7 @@ export default function Products({ startWith }) {
 
     setOptions([]);
     setOptionName('Size');
+    setBulk([]);
     setPrice(0);
     setMrp(0);
     setGstRate('');
@@ -223,6 +227,7 @@ export default function Products({ startWith }) {
       mrp: Number(options.length ? options[0].mrp : mrp) || 0,
       options: options.map(o => ({ name: String(o.name).trim(), price: Number(o.price) || 0, mrp: Number(o.mrp) || 0, soldOut: !!o.soldOut })),
       optionName: optionName.trim() || 'Size',
+      bulkPrices: bulk.map(t => ({ qty: Number(t.qty), off: Number(t.off) })),
       gstRate: gstRate === '' ? null : Number(gstRate),
       hsnCode: hsnCode.trim(),
       offerTag: offerTag ? offerTag.trim() : '',
@@ -272,11 +277,14 @@ export default function Products({ startWith }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [toOpen, products]);
 
+  const fullPrices = options.length ? options.map(o => Number(o.price) || 0) : [Number(price) || 0];
   const handleSaveProduct = async (e) => {
     if (e) e.preventDefault();
     const wrong = optionsProblem(options);
     if (wrong) return showToast(`Error: ${wrong}`, 'error');
     if (!title || (!options.length && price <= 0)) return showToast('Error: enter a title and a sale price.', 'error');
+    const wrongBulk = bulkProblem(bulk, fullPrices);
+    if (wrongBulk) return showToast(`Error: ${wrongBulk}`, 'error');
     if (isAddingNew && !images.length) return showToast('Error: add at least one photo.', 'error');
 
     const values = formValues();
@@ -789,6 +797,7 @@ export default function Products({ startWith }) {
               </div>
 
               <ProductOptions options={options} optionName={optionName} price={price} mrp={mrp} onOptions={setOptions} onName={setOptionName} />
+              <BulkPriceEditor tiers={bulk} prices={fullPrices} stock={allowBackorder ? Infinity : stock} onChange={setBulk} />
 
               {/* Inventory details card */}
               <div className="card" style={{ backgroundColor: 'white', padding: '1.5rem', borderRadius: '8px', border: '1px solid #e2e8f0' }}>

@@ -23,6 +23,18 @@ export const priceRange = (product) => {
   return { from: Math.min(...prices), varies: Math.max(...prices) > Math.min(...prices) };
 };
 
+/** Lower prices for larger quantities, smallest first: [{ qty, off }], `off` rupees less for each piece. Same rule as the server. */
+export const bulkPrices = (product) => (Array.isArray(product?.bulkPrices) ? product.bulkPrices : [])
+  .filter(t => Number.isInteger(t?.qty) && t.qty >= 2 && Number(t.off) > 0)
+  .sort((a, b) => a.qty - b.qty);
+
+/** The price of one piece when `qty` pieces of the product, of any size, are bought together. */
+export const unitPrice = (product, option, qty) => {
+  const full = Number((option || product)?.price) || 0;
+  const off = Number(bulkPrices(product).filter(t => t.qty <= qty).at(-1)?.off) || 0;
+  return off < full ? round(full - off) : full;
+};
+
 /**
  * Keep selling when stock runs out? The older allowBackorder field is ignored on purpose: the first
  * CSV import set it on every product, including those that must not be oversold.
@@ -61,11 +73,15 @@ export function cartLines(cart, products, catalogReady) {
       ? `At most ${MAX_QTY} per order. Please reduce the quantity.`
       : `Only ${maxQuantity(product)} in stock. Please reduce the quantity.`;
     const backorder = !problem && canBackorder(product) && typeof product.stock === 'number' && inCart.get(String(item.id)) > product.stock;
-    const price = Number((option || product)?.price ?? item.price) || 0;
+    const fullPrice = Number((option || product)?.price ?? item.price) || 0;
+    const together = inCart.get(String(item.id));
+    const price = product ? unitPrice(product, option, together) : fullPrice;
+    const next = bulkPrices(product).find(t => t.qty > together && t.qty - together <= max - item.qty && t.off < fullPrice);
     return {
       key: cartItemKey(item), id: item.id, qty: item.qty, variant: item.variant || null, optionName: product?.optionName || 'Size', type: item.type || 'buy',
       title: product?.title || item.title, image: product?.image || item.image,
-      price, lineTotal: price * item.qty, max, problem, backorder
+      price, fullPrice, lineTotal: round(price * item.qty), max, problem, backorder,
+      nextPrice: next && !problem ? { more: next.qty - together, price: round(fullPrice - next.off) } : null
     };
   });
 }

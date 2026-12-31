@@ -13,6 +13,7 @@ import HelpButton from './components/Storefront/HelpButton';
 import OrderTracking from './components/Storefront/OrderTracking';
 import LegalPage from './components/Storefront/LegalPage';
 import ComparePanel from './components/Storefront/ComparePanel';
+import QuickView from './components/Storefront/QuickView';
 import { ProductGridLoading, ProductPageLoading } from './components/Storefront/ProductCard';
 import { parsePath, pathFor, findProductBySlug, findCategoryBySlug, LEGAL_PAGES } from './routing';
 
@@ -358,6 +359,7 @@ function AppContent() {
           {(activeTab === 'home' || (activeTab === 'catalog' && !selectedProductId)) && (
             <ComparePanel onOpen={(id) => { setSelectedProductId(id); setActiveTab('catalog'); }} />
           )}
+          <QuickView onOpen={(id) => { setSelectedProductId(id); setActiveTab('catalog'); }} onCheckout={() => setActiveTab('checkout')} />
 
           <HelpButton product={activeTab === 'catalog' && selectedProductId ? products.find(p => p.id === selectedProductId) : null} />
 

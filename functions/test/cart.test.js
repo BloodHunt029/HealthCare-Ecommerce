@@ -87,3 +87,40 @@ test('the demo UPI ID is never offered', () => {
   assert.deepEqual(ids({ upiId: 'aeoncare@okicici' }), ['razorpay', 'cod']);
   assert.deepEqual(ids({ upiId: 'shop@bank', enableCod: false }), ['razorpay', 'upi']);
 });
+
+test('lower prices for larger quantities: shopper and server agree, sizes count together', () => {
+  const gloves = { id: 'g', title: 'Gloves', price: 100.5, stock: 60, status: 'Active', bulkPrices: [{ qty: 10, off: 12.25 }, { qty: 5, off: 5 }] };
+  const sized = { id: 's', title: 'Diaper', price: 280, stock: 60, status: 'Active', optionName: 'Size', bulkPrices: [{ qty: 4, off: 20 }],
+    options: [{ name: 'M', price: 280 }, { name: 'L', price: 300 }, { name: 'Tiny', price: 15 }] };
+  const both = (items, coupon = null) => {
+    const lines = cartLines(items, [gloves, sized], true);
+    const mine = cartTotals(lines, {}, coupon);
+    const server = priceOrder({ items, products: { g: gloves, s: sized }, discounts: coupons, settings: {}, couponCode: coupon?.code });
+    assert.deepEqual([mine.subtotal, mine.discount, mine.shipping, mine.total], [server.subtotal, server.discountAmount, server.shippingFee, server.total]);
+    assert.deepEqual(lines.map(l => [l.price, l.lineTotal]), server.items.map(i => [i.price, i.lineTotal]));
+    return lines;
+  };
+  assert.equal(both([{ id: 'g', qty: 4 }])[0].price, 100.5);
+  assert.deepEqual(both([{ id: 'g', qty: 4 }])[0].nextPrice, { more: 1, price: 95.5 });
+  assert.equal(both([{ id: 'g', qty: 5 }])[0].price, 95.5);
+  assert.equal(both([{ id: 'g', qty: 11 }], coupons[1])[0].price, 88.25);
+  assert.deepEqual(both([{ id: 's', qty: 2, variant: 'M' }, { id: 's', qty: 2, variant: 'L' }]).map(l => l.price), [260, 280]);
+  assert.equal(both([{ id: 's', qty: 4, variant: 'Tiny' }])[0].price, 15, 'never free or below zero');
+  for (const bulkPrices of [null, 'x', [null], [{ qty: 1, off: 5 }], [{ qty: '5', off: 5 }], [{ qty: 5, off: -5 }], [{ qty: 5 }]]) {
+    const odd = { ...gloves, bulkPrices };
+    assert.equal(cartLines([{ id: 'g', qty: 20 }], [odd], true)[0].price, 100.5);
+    assert.equal(priceOrder({ items: [{ id: 'g', qty: 20 }], products: { g: odd }, discounts: [], settings: {} }).items[0].price, 100.5);
+  }
+  // Only a quantity that is in stock is suggested
+  assert.equal(cartLines([{ id: 'g', qty: 4 }], [{ ...gloves, stock: 4 }], true)[0].nextPrice, null);
+});
+
+test('the order note is trimmed, limited and optional', () => {
+  const customer = { name: 'Asha', phone: '9840223344' };
+  const shippingAddress = { address: '1 Road', city: 'Chennai', pincode: '600001' };
+  const note = (customerNote) => validateCheckoutDetails({ customer, shippingAddress, customerNote }).customerNote;
+  assert.equal(note('  Call first\nSecond floor '), 'Call first\nSecond floor');
+  assert.equal(note(undefined), null);
+  assert.equal(note('   '), null);
+  assert.equal(note('x'.repeat(900)).length, 300);
+});

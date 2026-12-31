@@ -6,7 +6,7 @@ import { findOption, priceRange } from '../../cart';
  * Size, colour or pack as buttons. "Size / Colour" options become one row for each part.
  * `value` is the chosen option's name; '' until every part is chosen.
  */
-export default function OptionPicker({ product, value, onChange, error }) {
+export default function OptionPicker({ id = 'product-options', product, value, onChange, error }) {
   const labels = String(product.optionName || 'Size').split(' / ');
   const split = product.options.map(o => o.name.split(' / '));
   const inParts = labels.length > 1 && split.every(s => s.length === labels.length);
@@ -27,7 +27,7 @@ export default function OptionPicker({ product, value, onChange, error }) {
   };
 
   return (
-    <div className="option-picker" id="product-options" tabIndex={-1}>
+    <div className="option-picker" id={id} tabIndex={-1}>
       {rows.map((label, row) => (
         <div key={label} role="group" aria-label={label}>
           <div className="option-label">{label}{picked[row] && <>: <strong>{picked[row]}</strong></>}</div>
