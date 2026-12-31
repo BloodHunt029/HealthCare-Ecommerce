@@ -16,6 +16,7 @@ import { productSlug, LEGAL_PAGES } from '../src/routing.js';
 import { PUBLISHED_STATUS, deduplicateProducts, isPublished, productsInCollection, withoutCost } from '../src/catalog.js';
 import { storeCollections } from '../src/collections.js';
 import { withProductBrand } from '../src/storeName.js';
+import { sitePages } from '../src/design.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const distDir = path.join(root, 'dist');
@@ -137,6 +138,7 @@ async function main() {
       changefreq: 'weekly',
       lastmod: (p._updated || p.updatedAt || '').slice(0, 10) || today
     })),
+    ...sitePages(live.layout).filter(p => !p.hidden).map(p => ({ loc: `/pages/${p.slug}`, priority: '0.5', changefreq: 'monthly' })),
     { loc: '/services', priority: '0.6', changefreq: 'monthly' },
     { loc: '/blog', priority: '0.5', changefreq: 'weekly' },
     { loc: '/faq', priority: '0.5', changefreq: 'monthly' },

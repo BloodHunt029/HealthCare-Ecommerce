@@ -17,6 +17,7 @@ import { backInStockRequest, phoneHref, productQuestion, rentQuestion, whatsappH
 import { canBackorder, hasOptions, isRental, maxQuantity, pickupPlace } from '../../cart';
 import { deliveryEstimate } from '../../delivery';
 import { goesWith } from '../../goesWith';
+import { siteValue } from '../../design';
 import { openCart, rememberSeen } from '../../deviceLists';
 
 const PINCODE_KEY = 'ayu_pincode';
@@ -97,6 +98,7 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
     );
   }
 
+  const v = (key) => siteValue(layout, key, storeSettings);
   const { option, price, range, canBuy, add: handleAddToCart, buyNow: handleBuyNow } = buying;
   const rental = isRental(product);
   const department = departmentsOf(product).find(d => findCollection(d, layout));
@@ -105,7 +107,7 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
 
   const highlights = productHighlights(product);
   const estimate = deliveryEstimate(checkedPincode || '600001', storeSettings);
-  const together = canBuy ? goesWith(product, products) : [];
+  const together = canBuy && v('pdpTogether') ? goesWith(product, products) : [];
 
   const specLines = String(product.specificationsText || '').split('\n')
     .map(l => l.replace(/^[•\-*\s]+/, '').trim())
@@ -137,7 +139,7 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
     : [product.image];
 
   return (
-    <div style={{ maxWidth: '1280px', margin: '0 auto', flex: 1 }} className="pdp-container animate-fade-in">
+    <div style={{ maxWidth: '1280px', margin: '0 auto', flex: 1 }} className="pdp-container animate-fade-in" data-edit="product">
       
       {/* Back to catalog breadcrumb */}
       <button 
@@ -160,7 +162,7 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
 
           <BuyPrice buying={buying} rental={rental} />
 
-          {highlights.length > 0 && (
+          {highlights.length > 0 && v('pdpHighlights') && (
             <dl className="pdp-highlights" aria-label="Key facts">
               {highlights.map(h => <div key={h.label}><dt>{h.label}</dt><dd>{h.value}</dd></div>)}
             </dl>
@@ -216,7 +218,9 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
             </div>
           )}
 
-          {!rental && canBuy && (
+          {v('pdpNote') && <p className="pdp-note">{v('pdpNote')}</p>}
+
+          {!rental && canBuy && v('pdpPincode') && (
             <form className="pdp-pincode" onSubmit={(e) => {
               e.preventDefault();
               const { problem } = deliveryEstimate(checkPincode, storeSettings);
@@ -240,13 +244,13 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
             </form>
           )}
 
-          {!rental && (
+          {!rental && v('pdpWhatsapp') && (
             <a className="btn pdp-whatsapp" target="_blank" rel="noopener noreferrer" href={whatsappHref(storeSettings, productQuestion(product, option))}>
               <MessageSquare size={18} aria-hidden="true" /> Ask about this product on WhatsApp
             </a>
           )}
 
-          <div className="pdp-share">
+          {v('pdpShare') && <div className="pdp-share">
             <span>Share:</span>
             <a className="link-button" target="_blank" rel="noopener noreferrer" href={`https://wa.me/?text=${encodeURIComponent(`Check out ${product.title} on ${storeSettings?.storeName || 'our store'}: ${window.location.href}`)}`}>WhatsApp</a>
             <a className="link-button" target="_blank" rel="noopener noreferrer" href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(window.location.href)}`}>Facebook</a>
@@ -258,13 +262,13 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
               {copiedLink ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />} {copiedLink ? 'Copied' : 'Copy link'}
             </button>
             <a className="link-button" href={phoneHref(storeSettings)}><Phone size={14} aria-hidden="true" /> Call us</a>
-          </div>
+          </div>}
         </div>
       </div>
 
       {together.length > 0 && (
         <section className="pdp-together">
-          <h2>Goes well with this</h2>
+          {v('pdpTogetherTitle') && <h2>{v('pdpTogetherTitle')}</h2>}
           <ProductMiniList products={together} onOpen={setSelectedProductId} />
         </section>
       )}
@@ -348,16 +352,16 @@ export default function PDP({ productId, setSelectedProductId, setActiveTab }) {
         )}
       </div>
 
-      {related.length > 0 && (
+      {related.length > 0 && v('pdpSimilar') && (
         <section style={{ borderTop: '1px solid hsl(var(--border))', paddingTop: '2rem' }}>
-          <h2 style={{ fontSize: '1.3rem', fontWeight: '800', marginBottom: '1.25rem' }}>Similar products</h2>
+          <h2 style={{ fontSize: '1.3rem', fontWeight: '800', marginBottom: '1.25rem' }}>{v('pdpSimilarTitle')}</h2>
           <div className="product-grid">
             {related.map(rel => <ProductCard key={rel.id} product={rel} onOpen={setSelectedProductId} />)}
           </div>
         </section>
       )}
 
-      <RecentlyViewed onOpen={setSelectedProductId} except={product.id} />
+      {v('pdpRecent') && <RecentlyViewed onProduct={setSelectedProductId} except={product.id} />}
 
       {/* Sticky Bottom Add-to-Cart Bar on Scroll */}
       {showStickyBar && canBuy && (

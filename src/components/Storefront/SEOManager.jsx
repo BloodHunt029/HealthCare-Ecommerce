@@ -1,11 +1,12 @@
 import React, { useEffect, useState, useContext } from 'react';
 import { canBackorder, maxQuantity } from '../../cart';
 import { AppContext } from '../../context/AppContext';
+import { findPage, sectionValues, siteValue } from '../../design';
 import { productSlug, collectionSlug, LEGAL_PAGES } from '../../routing';
 import { productsInCollection } from '../../catalog';
 import { collectionLabel, collectionPicture, findCollection } from '../../collections';
 
-export default function SEOManager({ activeTab, selectedProductId, legalPage }) {
+export default function SEOManager({ activeTab, selectedProductId, legalPage, pageSlug }) {
   const { storeProducts: products, layout, storeSettings } = useContext(AppContext);
   const [currentCategory, setCurrentCategory] = useState('All');
 
@@ -41,7 +42,9 @@ export default function SEOManager({ activeTab, selectedProductId, legalPage }) 
     let title = `${siteName} - Home Care & Medical Equipment`;
     let description = `Shop medical equipment, hospital beds, wheelchairs, and clinical monitors online at ${siteName}.`;
     let canonicalUrl = `${baseOrigin}${window.location.pathname}`;
-    let ogImage = 'https://images.unsplash.com/photo-1581594693702-fbdc51b2763b?w=1200';
+    const hero = sectionValues(layout, 'hero', storeSettings);
+    const share = siteValue(layout, 'shareImage');
+    let ogImage = /^https:\/\//.test(share) ? share : 'https://images.unsplash.com/photo-1581594693702-fbdc51b2763b?w=1200';
     let ogType = 'website';
     
     let productSchema = null;
@@ -162,6 +165,13 @@ export default function SEOManager({ activeTab, selectedProductId, legalPage }) 
           description = `${LEGAL_PAGES[legalPage] || 'Store policies'} for ${siteName}.`;
           canonicalUrl = `${baseOrigin}/pages/${legalPage || ''}`;
           break;
+        case 'page': {
+          const page = findPage(layout, pageSlug);
+          title = page && !page.hidden ? `${page.title} | ${siteName}` : `Page not found | ${siteName}`;
+          description = page?.description || `${page?.title || 'Page'} at ${siteName}.`;
+          canonicalUrl = `${baseOrigin}/pages/${pageSlug}`;
+          break;
+        }
         case 'notfound':
           title = `Page not found | ${siteName}`;
           break;
@@ -171,8 +181,8 @@ export default function SEOManager({ activeTab, selectedProductId, legalPage }) 
           canonicalUrl = `${baseOrigin}/account`;
           break;
         default:
-          title = layout.heroTitle ? `${layout.heroTitle} - ${siteName}` : `${siteName} - ${storeSettings?.slogan || 'Caring for your family'}`;
-          description = layout.heroSubtitle || `Buy & rent medical equipment with doorstep setup from ${siteName}.`;
+          title = siteValue(layout, 'siteTitle') || (hero.title ? `${hero.title} - ${siteName}` : `${siteName} - ${storeSettings?.slogan || 'Caring for your family'}`);
+          description = siteValue(layout, 'siteDescription') || hero.text || `Medical equipment with doorstep setup from ${siteName}.`;
           canonicalUrl = baseOrigin;
       }
     }
@@ -181,7 +191,7 @@ export default function SEOManager({ activeTab, selectedProductId, legalPage }) 
     document.title = title;
 
     // Private and error pages should not appear in search results
-    const noIndex = ['userPortal', 'checkout', 'track', 'notfound'].includes(activeTab);
+    const noIndex = ['userPortal', 'checkout', 'track', 'notfound'].includes(activeTab) || (activeTab === 'page' && (findPage(layout, pageSlug)?.hidden ?? true));
     let robotsMeta = document.querySelector('meta[name="robots"]');
     if (!robotsMeta) {
       robotsMeta = document.createElement('meta');
@@ -215,6 +225,14 @@ export default function SEOManager({ activeTab, selectedProductId, legalPage }) 
     setMetaTag('meta[name="twitter:title"]', 'content', title);
     setMetaTag('meta[name="twitter:description"]', 'content', description);
     setMetaTag('meta[name="twitter:image"]', 'content', ogImage);
+
+    const icon = siteValue(layout, 'siteIcon');
+    const iconLink = document.querySelector('link[rel="icon"]');
+    if (iconLink) {
+      iconLink.dataset.usual ??= iconLink.getAttribute('href');
+      iconLink.removeAttribute('type');
+      iconLink.setAttribute('href', icon || iconLink.dataset.usual);
+    }
 
     // 3. Update canonical link
     let canonicalLink = document.querySelector('link[rel="canonical"]');
@@ -258,7 +276,7 @@ export default function SEOManager({ activeTab, selectedProductId, legalPage }) 
 
     schemaScript.textContent = JSON.stringify(schemasToInject);
 
-  }, [activeTab, legalPage, selectedProduct, currentCategory, products, layout, storeSettings, siteName, siteDomain, baseOrigin]);
+  }, [activeTab, legalPage, pageSlug, selectedProduct, currentCategory, products, layout, storeSettings, siteName, siteDomain, baseOrigin]);
 
   return null;
 }

@@ -13,7 +13,7 @@ export { slugify };
 //   /account                 customer account
 //   /checkout                checkout
 //   /track[/:orderId]        order tracking
-//   /pages/:page             legal pages (terms, privacy, refund-policy, shipping-policy)
+//   /pages/:page             legal pages (terms, privacy, refund-policy, shipping-policy) and staff's own pages
 //   /admin                   staff panel (handled separately in App.jsx)
 
 export const productSlug = (p) => String(p?.seo?.slug || p?.handle || p?.id || '');
@@ -30,7 +30,7 @@ export const LEGAL_PAGES = {
 
 const SIMPLE_TABS = { services: '/services', blog: '/blog', faq: '/faq', userPortal: '/account', checkout: '/checkout' };
 
-export function pathFor({ tab, product, productId, category, layout, orderId, legalPage }) {
+export function pathFor({ tab, product, productId, category, layout, orderId, legalPage, pageSlug }) {
   if (tab === 'catalog') {
     if (product || productId) return `/products/${encodeURIComponent(product ? productSlug(product) : productId)}`;
     if (category && category !== 'All') return `/collections/${encodeURIComponent(collectionSlug(category, layout))}`;
@@ -39,6 +39,7 @@ export function pathFor({ tab, product, productId, category, layout, orderId, le
   if (SIMPLE_TABS[tab]) return SIMPLE_TABS[tab];
   if (tab === 'track') return orderId ? `/track/${encodeURIComponent(orderId)}` : '/track';
   if (tab === 'legal' && LEGAL_PAGES[legalPage]) return `/pages/${legalPage}`;
+  if (tab === 'page') return `/pages/${encodeURIComponent(pageSlug)}`;
   if (tab === 'notfound') return null; // keep whatever unknown URL the visitor typed
   return '/';
 }
@@ -63,7 +64,7 @@ export function parsePath(pathname) {
     case 'account': return { tab: 'userPortal' };
     case 'checkout': return { tab: 'checkout' };
     case 'track': return { tab: 'track', orderId: second || '' };
-    case 'pages': return LEGAL_PAGES[second] ? { tab: 'legal', legalPage: second } : { tab: 'notfound' };
+    case 'pages': return LEGAL_PAGES[second] ? { tab: 'legal', legalPage: second } : second ? { tab: 'page', pageSlug: second.toLowerCase() } : { tab: 'notfound' };
     default: return { tab: 'notfound' };
   }
 }

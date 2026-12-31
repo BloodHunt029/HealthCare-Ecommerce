@@ -1,5 +1,6 @@
 import React, { useContext, useState, useEffect, useMemo } from 'react';
 import { AppContext } from '../../context/AppContext';
+import { siteValue } from '../../design';
 import { SlidersHorizontal, X } from 'lucide-react';
 import ProductCard, { ProductGridLoading } from './ProductCard';
 import { availableFirst, brandKey, correctedSearch, discountPercent, productsInCollection, searchProducts } from '../../catalog';
@@ -8,7 +9,7 @@ import { maxQuantity, priceRange } from '../../cart';
 import { facetsFor, matchesFacets } from '../../facets';
 
 export default function Catalog({ setSelectedProductId, initialSearchVal }) {
-  const { storeProducts: products, productsLoaded, layout } = useContext(AppContext);
+  const { storeProducts: products, productsLoaded, layout, storeSettings } = useContext(AppContext);
   const [selectedCategory, setSelectedCategory] = useState(() => {
     return (typeof window !== 'undefined' && window.__pendingCategory) ? window.__pendingCategory : 'All';
   });
@@ -110,7 +111,7 @@ export default function Catalog({ setSelectedProductId, initialSearchVal }) {
   }, [products]);
 
   const description = shownCategory === 'All'
-    ? 'Medical equipment and daily care products for home. Choose a collection to narrow the list.'
+    ? siteValue(layout, 'catalogText', storeSettings)
     : findCollection(selectedCategory, layout)?.description || '';
 
   // Search, with a misspelt word put right when nothing matches it
@@ -177,9 +178,9 @@ export default function Catalog({ setSelectedProductId, initialSearchVal }) {
     <div className="catalog-container animate-fade-in">
       
       {/* Category Heading & Description at the Top */}
-      <div className="catalog-header">
+      <div className="catalog-header" data-edit="catalog">
         <h1 className="catalog-title">
-          {searchQuery.trim() ? `Results for “${corrected || searchQuery.trim()}”` : shownCategory === 'All' ? 'All products' : shownCategory}
+          {searchQuery.trim() ? `Results for “${corrected || searchQuery.trim()}”` : shownCategory === 'All' ? siteValue(layout, 'catalogTitle', storeSettings) : shownCategory}
         </h1>
         <p className="catalog-desc">
           {corrected ? `Nothing matched “${searchQuery.trim()}”, so we searched for “${corrected}”.` : searchQuery.trim() ? '' : description}

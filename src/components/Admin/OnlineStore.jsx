@@ -1,1730 +1,349 @@
-import React, { useContext, useState, useRef, useEffect } from 'react';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowDown, ArrowLeft, ArrowUp, ChevronRight, Copy, ExternalLink, Eye, EyeOff, GripVertical, Monitor, Plus, Redo2, Smartphone, Tablet, Trash2, Undo2
+} from 'lucide-react';
 import { AppContext } from '../../context/AppContext';
-import { findCollection, storeCollections } from '../../collections';
+import { unsaved } from '../../adminRoutes';
 import { homeSections } from '../../homeSections';
-import { readImage } from './readImage';
-import { useEdits } from './useEdits';
+import { maxQuantity } from '../../cart';
+import { slugify } from '../../collections';
+import {
+  DESIGN_LIMIT, SECTIONS, SECTION_LOOK, SITE, changeSection, designSize, fontHref, freeSlug, newId, pageProblem, sectionType, sectionValues, sitePages, siteValue, themeOf
+} from '../../design';
+import Catalog from '../Storefront/Catalog';
+import CustomPage from '../Storefront/CustomPage';
+import Footer from '../Storefront/Footer';
+import HelpButton from '../Storefront/HelpButton';
+import HelpPage from '../Storefront/HelpPage';
 import Home from '../Storefront/Home';
 import Navbar from '../Storefront/Navbar';
-import { 
-  Save, Smartphone, Monitor, ChevronRight, Image as ImageIcon, 
-  Sliders, Type, FileText, HelpCircle, Palette, Layers, ShoppingCart,
-  ArrowLeft, Plus, Trash, Video, ArrowUp, ArrowDown, Search, X, AppWindow,
-  Eye, EyeOff, Maximize2, ExternalLink, CheckCircle2
-} from 'lucide-react';
+import PDP from '../Storefront/PDP';
+import Services from '../Storefront/Services';
+import DesignField from './DesignFields';
+import PreviewFrame from './PreviewFrame';
+import { earlierVersions, rememberVersion, useDesign } from './useDesign';
+
+const WIDTHS = [['computer', 'Computer', Monitor, 1366], ['tablet', 'Tablet', Tablet, 820], ['phone', 'Phone', Smartphone, 390]];
+const PAGES = [['home', 'Home page'], ['catalog', 'Product list'], ['product', 'Product page'], ['services', 'Care services'], ['faq', 'Help']];
+const EVERYWHERE = ['theme', 'header', 'announcement', 'menu', 'footer', 'search', 'extras'];
+const GROUPS = ['Banners', 'Products', 'Text and photos', 'Trust and help'];
+const nothing = () => {};
+const move = (list, from, to) => { const next = [...list]; next.splice(to, 0, ...next.splice(from, 1)); return next; };
+
+const DASHBOARD_CARDS = [
+  ['showRevenue', 'Sales'], ['showTotalOrders', 'Orders'], ['showConversionRate', 'Average order'], ['showFulfillment', 'Orders to send'], ['showTotalProducts', 'Products'],
+  ['showLowStock', 'Low in stock'], ['showSalesChart', 'Sales chart'], ['showTaskCenter', 'To do'], ['showRecentTransactions', 'Latest orders']
+];
+
+/** The website as it will look, in a frame. Clicking a part of it opens that part's form. */
+function Preview({ draft, page, width, selected, goTo, onSelect }) {
+  const shop = useContext(AppContext);
+  const context = useMemo(() => ({ ...shop, layout: draft, layoutSettled: true }), [shop, draft]);
+  const theme = themeOf(draft);
+  const custom = sitePages(draft).find(p => p.id === page);
+  const product = shop.storeProducts.find(p => p.image && maxQuantity(p) > 0) || shop.storeProducts[0];
+  const tab = custom ? 'page' : page === 'product' ? 'catalog' : page;
+  return (
+    <PreviewFrame width={width} goTo={goTo}>
+      <AppContext.Provider value={context}>
+        {fontHref(draft.fontName) && <link rel="stylesheet" href={fontHref(draft.fontName)} />}
+        {selected && <style>{`.designing [data-edit="${selected}"] { outline: 3px solid #2563eb !important; outline-offset: -3px; }`}</style>}
+        <div className={`app-container designing ${theme.className}`} style={theme.style} onSubmitCapture={e => { e.preventDefault(); e.stopPropagation(); }}
+          onClickCapture={(e) => {
+            e.preventDefault(); // links and buttons don't work here: a click chooses what to edit
+            e.stopPropagation();
+            const area = e.target.closest?.('[data-edit]')?.dataset.edit;
+            if (area) onSelect(area);
+          }}>
+          <Navbar activeTab={tab} setActiveTab={nothing} toggleCartOpen={nothing} pageSlug={custom?.slug} />
+          <main style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
+            {page === 'home' && <Home setActiveTab={nothing} setSelectedProductId={nothing} />}
+            {page === 'catalog' && <Catalog setSelectedProductId={nothing} />}
+            {page === 'product' && product && <PDP productId={product.id} setSelectedProductId={nothing} setActiveTab={nothing} />}
+            {page === 'services' && <Services />}
+            {page === 'faq' && <HelpPage />}
+            {custom && <CustomPage slug={custom.slug} onProduct={nothing} draft />}
+          </main>
+          {siteValue(draft, 'showHelpButton') && <div data-edit="extras"><HelpButton /></div>}
+          <Footer />
+        </div>
+      </AppContext.Provider>
+    </PreviewFrame>
+  );
+}
+
+function AddSection({ onAdd, onClose }) {
+  const [text, setText] = useState('');
+  const shown = Object.entries(SECTIONS).filter(([, s]) => `${s.name} ${s.about}`.toLowerCase().includes(text.trim().toLowerCase()));
+  return (
+    <div className="design-panel">
+      <PanelHead title="Add a section" onBack={onClose} />
+      <input className="form-input" type="search" aria-label="Search sections" placeholder="Search sections" value={text} onChange={e => setText(e.target.value)} />
+      {GROUPS.map(group => {
+        const list = shown.filter(([, s]) => s.group === group);
+        return list.length > 0 && (
+          <div key={group}>
+            <h3>{group}</h3>
+            {list.map(([type, s]) => <button key={type} type="button" className="design-add" onClick={() => onAdd(type)}><strong>{s.name}</strong><span>{s.about}</span></button>)}
+          </div>
+        );
+      })}
+      {!shown.length && <p className="muted">No section found.</p>}
+    </div>
+  );
+}
+
+const PanelHead = ({ title, onBack }) => (
+  <div className="design-panel-head"><button type="button" className="icon" aria-label="Back" onClick={onBack}><ArrowLeft size={18} /></button><h2>{title}</h2></div>
+);
+const Row = ({ children, off, onClick }) => <button type="button" className={`design-link${off ? ' off' : ''}`} onClick={onClick}><span>{children}</span>{off && <em>Hidden</em>}<ChevronRight size={16} aria-hidden="true" /></button>;
 
 export default function OnlineStore({ setActiveAdminTab }) {
-  const { 
-    layout, updateLayout, blogs, addBlog, deleteBlog, 
-    faqs, addFAQ, deleteFAQ, storeSettings, showToast, showConfirm
-  } = useContext(AppContext);
-  
-  const [selectedSection, setSelectedSection] = useState(null); // header_branding | hero | trust | collections | slideshow | featured_collection | video | faq | blog | footer | branding | image_banner | collection_with_image | rich_text
-  const [viewportMode, setViewportMode] = useState('desktop'); // desktop | mobile
-  const [showAddMenu, setShowAddMenu] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [addMenuTab, setAddMenuTab] = useState('sections'); // sections | apps
+  const { layout, updateLayout, storeSettings, showToast, showConfirm } = useContext(AppContext);
+  const design = useDesign(layout);
+  const { draft, change, dirty } = design;
+  const [page, setPage] = useState('home');
+  const [open, setOpen] = useState(null); // what the panel on the left shows: a section id, a SITE group, 'page', 'add', 'versions', 'dashboard'
+  const [goTo, setGoTo] = useState(null);
+  const [device, setDevice] = useState(window.innerWidth < 900 ? 'phone' : 'computer');
+  const [previewing, setPreviewing] = useState(false); // phones show the panel or the preview
   const [saving, setSaving] = useState(false);
-  const addMenuRef = useRef(null);
+  const dragged = useRef(null);
 
-  // What the website shows now. Fields edited here are kept on top of it until they are saved.
-  const saved = {
-    logoText: layout.logoText || 'AyuMedCare',
-    announcementBar: layout.announcementBar || '',
-    heroTitle: layout.heroTitle || '',
-    heroSubtitle: layout.heroSubtitle || '',
-    heroCTA: layout.heroCTA || '',
-    heroImage: layout.heroImage || '',
-    bannerButton: layout.bannerButton || '',
-    bannerCollection: layout.bannerCollection || 'All',
-    bannerTitle: layout.bannerTitle || '',
-    bannerSubtitle: layout.bannerSubtitle || '',
-    bannerImage: layout.bannerImage || '',
-    promoVideoUrl: layout.promoVideoUrl || '',
-    footerText: layout.footerText || storeSettings?.slogan || '',
-    footerSupportTitle: layout.footerSupportTitle || 'Support Hub',
-    footerContactTitle: layout.footerContactTitle || 'Contact Info',
-    footerContactAddress: layout.footerContactAddress || [storeSettings?.storeName, storeSettings?.addressLine1, storeSettings?.addressLine2, storeSettings?.city].filter(Boolean).join(', '),
-    footerContactPhone: layout.footerContactPhone || storeSettings?.storePhone || '',
-    footerContactEmail: layout.footerContactEmail || storeSettings?.storeEmail || '',
-    footerCopyrightText: layout.footerCopyrightText || '© 2026 AyuMedCare. All rights reserved.',
-    navigationTabs: layout.navigationTabs || [],
-    sectionsOrder: homeSections(layout),
-    hiddenSections: layout.hiddenSections || [],
-    imageBannerImage: layout.imageBannerImage || '',
-    imageBannerTitle: layout.imageBannerTitle || '',
-    imageBannerSubtitle: layout.imageBannerSubtitle || '',
-    colWithImageImage: layout.colWithImageImage || '',
-    colWithImageTitle: layout.colWithImageTitle || '',
-    colWithImageCategory: layout.colWithImageCategory || 'Wheelchairs',
-    richTextHeading: layout.richTextHeading || '',
-    richTextBody: layout.richTextBody || '',
-    productsPerPage: layout.productsPerPage || 20,
-    sectionSizes: layout.sectionSizes || {}
+  useEffect(() => {
+    unsaved.current = dirty;
+    return () => { unsaved.current = false; };
+  }, [dirty]);
+
+  const pages = sitePages(draft);
+  const custom = pages.find(p => p.id === page);
+  useEffect(() => { if (!custom && !PAGES.some(([id]) => id === page)) { setPage('home'); setOpen(null); } }, [custom, page]); // its creation was undone
+
+  const hidden = draft.hiddenSections || [];
+  const ids = (custom ? custom.sections || [] : homeSections(draft)).filter(sectionType);
+  const idsOf = (d) => (custom ? sitePages(d).find(p => p.id === page)?.sections || [] : homeSections(d)).filter(sectionType);
+  const withIds = (d, list) => (custom ? { pages: d.pages.map(p => (p.id === page ? { ...p, sections: list } : p)) } : { sectionsOrder: list, homeSectionsAdded: true });
+  const changeIds = (make) => change(d => withIds(d, make(idsOf(d))));
+  const changePage = (fields, tag) => change(d => ({ pages: d.pages.map(p => (p.id === page ? { ...p, ...fields } : p)) }), tag);
+  const toggle = (key) => change(d => ({ hiddenSections: (d.hiddenSections || []).includes(key) ? d.hiddenSections.filter(k => k !== key) : [...(d.hiddenSections || []), key] }));
+
+  const show = (area, scroll = true) => {
+    setOpen(area);
+    if (scroll) setGoTo({ area, at: Date.now() });
   };
-  const { values, changes, dirty: hasUnsavedChanges, set, clear } = useEdits(saved);
-  const {
-    logoText, announcementBar, heroTitle, heroSubtitle, bannerTitle, bannerSubtitle, bannerImage, promoVideoUrl,
-    footerText, footerSupportTitle, footerContactTitle, footerContactAddress, footerContactPhone, footerContactEmail, footerCopyrightText,
-    navigationTabs, sectionsOrder: sectionsOrderList, hiddenSections, imageBannerImage, imageBannerTitle, imageBannerSubtitle,
-    colWithImageImage, colWithImageTitle, colWithImageCategory, richTextHeading, richTextBody, productsPerPage, sectionSizes
-  } = values;
-  const themeColors = layout.themeColors || 'teal';
-  const productListColor = layout.productListColor || 'white';
-  const setHiddenSections = set('hiddenSections');
-  const setSectionSizes = set('sectionSizes');
-  const setSectionsOrderList = set('sectionsOrder');
-  const setProductsPerPage = set('productsPerPage');
-  const setLogoText = set('logoText');
-  const setAnnouncementBar = set('announcementBar');
-  const setNavigationTabs = set('navigationTabs');
-  const setHeroTitle = set('heroTitle');
-  const setHeroSubtitle = set('heroSubtitle');
-  const setBannerImage = set('bannerImage');
-  const setBannerTitle = set('bannerTitle');
-  const setBannerSubtitle = set('bannerSubtitle');
-  const setImageBannerImage = set('imageBannerImage');
-  const setImageBannerTitle = set('imageBannerTitle');
-  const setImageBannerSubtitle = set('imageBannerSubtitle');
-  const setColWithImageImage = set('colWithImageImage');
-  const setColWithImageTitle = set('colWithImageTitle');
-  const setColWithImageCategory = set('colWithImageCategory');
-  const setRichTextHeading = set('richTextHeading');
-  const setRichTextBody = set('richTextBody');
-  const setPromoVideoUrl = set('promoVideoUrl');
-  const setFooterText = set('footerText');
-  const setFooterSupportTitle = set('footerSupportTitle');
-  const setFooterContactTitle = set('footerContactTitle');
-  const setFooterContactAddress = set('footerContactAddress');
-  const setFooterContactPhone = set('footerContactPhone');
-  const setFooterContactEmail = set('footerContactEmail');
-  const setFooterCopyrightText = set('footerCopyrightText');
-  const collections = storeCollections(layout);
-  const collectionOptions = (current) => (
-    <>
-      {collections.map(c => <option key={c.slug} value={c.name}>{c.name}</option>)}
-      {current && !['All', 'home', 'services', 'blog', 'userPortal'].includes(current) && !collections.some(c => c.name === current) && <option value={current}>{current} (old name)</option>}
-    </>
-  );
-  // Menus saved with an older name for a collection show the collection they open
-  const currentName = (name) => findCollection(name, layout)?.name || name;
+  const pick = (area) => { show(area, false); setPreviewing(false); };
+  const openPage = (id) => { setPage(id); setOpen(id === 'home' ? null : SITE[id === 'faq' ? 'help' : id] ? (id === 'faq' ? 'help' : id) : null); };
 
-  const handleDiscardChanges = () => {
-    clear();
-    showToast('Unsaved changes discarded.', 'info');
+  const taken = [...homeSections(draft), ...pages.flatMap(p => p.sections || []), ...Object.keys(draft.sectionContent || {})];
+  const add = (type) => {
+    // The first one on the home page keeps the plain name, so it starts with what was saved for it before
+    const id = !custom && !taken.includes(type) ? type : newId(type, taken);
+    changeIds(list => [...list, id]);
+    show(id);
   };
+  const duplicate = (id) => {
+    const twin = newId(sectionType(id), taken);
+    change(d => {
+      const list = idsOf(d);
+      return { ...withIds(d, list.toSpliced(list.indexOf(id) + 1, 0, twin)), sectionContent: { ...d.sectionContent, [twin]: sectionValues(d, id, storeSettings) } };
+    });
+    show(twin);
+  };
+  const remove = (id) => {
+    changeIds(list => list.filter(x => x !== id));
+    setOpen(null);
+    showToast(`${SECTIONS[sectionType(id)].name} removed. Use Undo to bring it back.`, 'info');
+  };
+  const addPage = () => {
+    const id = `page_${Date.now().toString(36)}`;
+    const text = newId('rich_text', taken);
+    change(d => ({
+      pages: [...sitePages(d), { id, title: 'New page', slug: freeSlug('New page', sitePages(d)), description: '', sections: [text], hidden: false }]
+    }));
+    setPage(id);
+    setOpen('page');
+  };
+  const removePage = () => showConfirm('Delete this page?', `“${custom.title}” will be gone from the website when you save. Menu links to it stop working.`, () => {
+    change(d => ({ pages: d.pages.filter(p => p.id !== page) }));
+    openPage('home');
+  }, 'Delete page');
 
-  const handleSaveAll = async (e) => {
-    if (e) e.preventDefault();
-    if (!hasUnsavedChanges) return showToast('Nothing to save: the website already shows this.', 'info');
+  const save = async () => {
+    const problem = pages.map(p => { const why = pageProblem(p, pages); return why && `${p.title || 'New page'}: ${why}`; }).find(Boolean)
+      || ((draft.navigationTabs || []).some(t => !t.label?.trim()) && 'Menu: every link needs a text.');
+    if (problem) return showToast(`Error: ${problem}`, 'error', 7000);
+    const done = { ...design.changes };
+    if (done.sectionContent) {
+      // Only the sections changed here, on top of what other staff saved meanwhile, and without ones that no longer exist
+      const before = design.base.current.sectionContent || {};
+      const mine = Object.entries(done.sectionContent).filter(([id, v]) => JSON.stringify(v) !== JSON.stringify(before[id]));
+      const used = new Set([...homeSections(draft), ...pages.flatMap(p => p.sections || [])]);
+      done.sectionContent = Object.fromEntries(Object.entries({ ...layout.sectionContent, ...Object.fromEntries(mine) }).filter(([id]) => used.has(id) || !id.includes('--')));
+    }
+    if (designSize({ ...layout, ...done }) > DESIGN_LIMIT) return showToast('Error: the uploaded photos are too large together. Remove one, or use photos “From my products”: those take no space.', 'error', 10000);
     setSaving(true);
-    const done = { ...changes };
-    if ('productsPerPage' in changes) done.productsPerPage = Number(changes.productsPerPage) || 20;
-    if ('sectionsOrder' in changes) done.homeSectionsAdded = true; // from now on the saved list is complete
+    const before = Object.fromEntries(Object.keys(done).map(key => [key, layout[key] ?? null]));
     const ok = await updateLayout(done);
     setSaving(false);
-    if (!ok) return;
-    clear(changes);
+    if (!ok) return; // the reason has been shown; the changes stay here
+    rememberVersion(before);
+    design.clear();
     showToast('Saved. The website now shows your changes.');
   };
 
-  // FAQ local form state
-  const [faqQ, setFaqQ] = useState('');
-  const [faqAns, setFaqAns] = useState('');
+  const manage = (screen) => <button type="button" className="btn btn-outline" onClick={() => setActiveAdminTab(screen)}>{screen === 'content' ? 'Edit questions and guides in Content' : 'Edit names, pictures and order in Collections'}</button>;
+  const hideSwitch = (key, label = 'Show on the website') => <div className="design-field"><label className="switch"><input type="checkbox" checked={!hidden.includes(key)} onChange={() => toggle(key)} /> {label}</label></div>;
 
-  // Blog local form state
-  const [blogTitle, setBlogTitle] = useState('');
-  const [blogSummary, setBlogSummary] = useState('');
+  const panel = () => {
+    if (open === 'add') return <AddSection onAdd={add} onClose={() => setOpen(null)} />;
 
-  // Section Hide / Unhide Helper
-  const toggleHideSection = (secKey, e) => {
-    if (e) e.stopPropagation();
-    setHiddenSections(prev => 
-      prev.includes(secKey) 
-        ? prev.filter(k => k !== secKey) 
-        : [...prev, secKey]
-    );
-  };
+    if (open === 'versions') {
+      const versions = earlierVersions();
+      return (
+        <div className="design-panel">
+          <PanelHead title="Earlier versions" onBack={() => setOpen(null)} />
+          <p className="design-hint">The website as it was before each of your last saves on this computer. Choosing one only fills it in here: look at it, then press Save.</p>
+          {versions.map((v, i) => (
+            <Row key={v.at} onClick={() => { change(() => Object.assign({}, ...versions.slice(0, i + 1).map(x => x.before))); setPage('home'); showToast('Filled in. Press Save to put it on the website, or Undo.', 'info'); }}>
+              Before {new Date(v.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}
+            </Row>
+          ))}
+          {!versions.length && <p className="muted">Nothing here yet.</p>}
+        </div>
+      );
+    }
 
-  const renderVisibilityBanner = (secKey, titleName) => {
-    const isHidden = hiddenSections.includes(secKey);
-    return (
-      <div style={{ 
-        display: 'flex', 
-        alignItems: 'center', 
-        justifyContent: 'space-between', 
-        padding: '0.65rem 0.85rem', 
-        backgroundColor: isHidden ? '#fff1f2' : '#f0fdf4', 
-        border: '1px solid', 
-        borderColor: isHidden ? '#fecdd3' : '#bbf7d0', 
-        borderRadius: '8px', 
-        marginBottom: '1.25rem' 
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          {isHidden ? (
-            <EyeOff size={16} style={{ color: '#e11d48' }} />
-          ) : (
-            <Eye size={16} style={{ color: '#16a34a' }} />
+    if (open === 'dashboard') {
+      const cards = draft.adminDashboardWidgets || {};
+      return (
+        <div className="design-panel">
+          <PanelHead title="Admin home page" onBack={() => setOpen(null)} />
+          <p className="design-hint">What staff see on the first page of the admin. Shoppers never see this.</p>
+          {DASHBOARD_CARDS.map(([key, label]) => (
+            <div key={key} className="design-field"><label className="switch"><input type="checkbox" checked={cards[key] !== false} onChange={e => { const on = e.target.checked; change(d => ({ adminDashboardWidgets: { ...d.adminDashboardWidgets, [key]: on } })); }} /> {label}</label></div>
+          ))}
+        </div>
+      );
+    }
+
+    if (open === 'page' && custom) {
+      const problem = pageProblem(custom, pages);
+      return (
+        <div className="design-panel">
+          <PanelHead title="About this page" onBack={() => setOpen(null)} />
+          <DesignField field={{ key: 'title', label: 'Name', type: 'text', max: 80 }} value={custom.title} onChange={(title, tag) => {
+            const follows = custom.slug === freeSlug(custom.title, pages.filter(p => p.id !== page)); // until staff change the address themselves
+            changePage({ title, ...(follows && title.trim() && { slug: freeSlug(title, pages.filter(p => p.id !== page)) }) }, tag);
+          }} />
+          <DesignField field={{ key: 'hideTitle', label: 'Show the name at the top of the page', type: 'switch' }} value={!custom.hideTitle} onChange={(on) => changePage({ hideTitle: !on })} />
+          <DesignField field={{ key: 'slug', label: 'Web address', type: 'text', max: 60, hint: `${storeSettings?.domain || ''}/pages/${custom.slug}` }} value={custom.slug} onChange={(slug, tag) => changePage({ slug: slug.toLowerCase().replace(/[\s_]+/g, '-') }, tag)} />
+          {problem && <p className="field-error" role="alert">{problem} {custom.slug !== slugify(custom.slug) && slugify(custom.slug) && <button type="button" className="link-button" onClick={() => changePage({ slug: slugify(custom.slug) })}>Use “{slugify(custom.slug)}”</button>}</p>}
+          <DesignField field={{ key: 'description', label: 'Text in Google', type: 'long', max: 170 }} value={custom.description || ''} onChange={(description, tag) => changePage({ description }, tag)} />
+          <DesignField field={{ key: 'hidden', label: 'Shoppers can open this page', type: 'switch' }} value={!custom.hidden} onChange={(on) => changePage({ hidden: !on })} />
+          {!(draft.navigationTabs || []).some(t => t.link === `/pages/${custom.slug}`) && (
+            <button type="button" className="btn btn-outline" onClick={() => { change(d => ({ navigationTabs: [...(d.navigationTabs || []), { id: `nav_${Date.now()}`, label: custom.title, link: `/pages/${custom.slug}` }] })); showToast('Added to the menu.', 'info'); }}>Add it to the menu</button>
           )}
-          <div>
-            <div style={{ fontSize: '0.78rem', fontWeight: '800', color: isHidden ? '#9f1239' : '#166534' }}>
-              {isHidden ? 'Hidden from Storefront' : 'Visible on Storefront'}
-            </div>
-            <div style={{ fontSize: '0.65rem', color: isHidden ? '#be123c' : '#15803d' }}>
-              {isHidden ? `"${titleName || secKey}" is currently hidden.` : `"${titleName || secKey}" is active & visible.`}
-            </div>
+          <button type="button" className="btn btn-outline danger" onClick={removePage}><Trash2 size={15} aria-hidden="true" /> Delete this page</button>
+        </div>
+      );
+    }
+
+    if (Object.hasOwn(SITE, open || '')) {
+      const group = SITE[open];
+      return (
+        <div className="design-panel" key={open}>
+          <PanelHead title={group.name} onBack={() => setOpen(null)} />
+          {group.hide && hideSwitch(group.hide)}
+          {group.fields.map(f => <DesignField key={f.key} field={f} layout={draft} value={siteValue(draft, f.key, storeSettings)} onChange={(value, tag) => change(() => ({
+            [f.key]: value, ...(f.key === 'themeColors' && { themeColor: '' }) // a ready-made colour replaces the own one
+          }), tag && `${f.key}/${tag}`)} />)}
+          {group.manage && manage(group.manage)}
+        </div>
+      );
+    }
+
+    const type = sectionType(open);
+    if (type && ids.includes(open)) {
+      const def = SECTIONS[type];
+      const values = sectionValues(draft, open, storeSettings);
+      return (
+        <div className="design-panel" key={open}>
+          <PanelHead title={def.name} onBack={() => setOpen(null)} />
+          <p className="design-hint">{def.about}</p>
+          {hideSwitch(open)}
+          {[...def.fields, ...SECTION_LOOK].map(f => <DesignField key={f.key} field={f} layout={draft} value={values[f.key]} onChange={(value, tag) => change(d => changeSection(d, open, f.key, value), tag && `${open}/${f.key}/${tag}`)} />)}
+          {def.manage && manage(def.manage)}
+          <div className="design-row">
+            <button type="button" className="btn btn-outline" onClick={() => duplicate(open)}><Copy size={15} aria-hidden="true" /> Copy</button>
+            <button type="button" className="btn btn-outline danger" onClick={() => remove(open)}><Trash2 size={15} aria-hidden="true" /> Remove</button>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={(e) => toggleHideSection(secKey, e)}
-          style={{
-            padding: '4px 10px',
-            borderRadius: '6px',
-            fontSize: '0.72rem',
-            fontWeight: '700',
-            border: 'none',
-            cursor: 'pointer',
-            backgroundColor: isHidden ? '#e11d48' : '#16a34a',
-            color: '#ffffff',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.25rem'
-          }}
-        >
-          {isHidden ? <><Eye size={12} /> Unhide</> : <><EyeOff size={12} /> Hide</>}
-        </button>
-      </div>
-    );
-  };
-
-  const renderSectionSizeControls = (secKey) => {
-    if (!secKey || secKey === 'header_branding' || secKey === 'navigation_menu') return null;
-
-    let targetKey = secKey;
-    if (secKey === 'featured_collection') targetKey = 'featured';
-    if (secKey === 'slideshow' || secKey === 'confidence_banner') targetKey = 'banner';
-    const sizeConfig = sectionSizes[targetKey] || {
-      width: 1280,
-      minHeight: 0,
-      paddingY: 64,
-      isFullWidth: false
-    };
-
-    const updateSize = (key, val) => {
-      setSectionSizes(prev => ({
-        ...prev,
-        [targetKey]: {
-          ...(prev[targetKey] || { width: 1280, minHeight: 0, paddingY: 64, isFullWidth: false }),
-          [key]: val
-        }
-      }));
-    };
+      );
+    }
 
     return (
-      <div style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '1rem', marginBottom: '1.25rem', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
-        <div style={{ fontSize: '0.85rem', fontWeight: '800', color: '#1e293b', marginBottom: '0.85rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.5rem' }}>
-          <span style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-            <Maximize2 size={16} style={{ color: '#2563eb' }} /> Section Dimensions (Length, Width & Height)
-          </span>
-          <button 
-            type="button" 
-            onClick={() => {
-              setSectionSizes(prev => ({
-                ...prev,
-                [targetKey]: { width: 1280, minHeight: 0, paddingY: 64, isFullWidth: false }
-              }));
-            }}
-            style={{ fontSize: '0.65rem', border: 'none', background: 'transparent', color: '#64748b', cursor: 'pointer', textDecoration: 'underline' }}
-          >
-            Reset Dimensions
-          </button>
-        </div>
-        
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          
-          {/* 1. CONTAINER LENGTH / MAX WIDTH (PX) */}
-          <div style={{ borderBottom: '1px solid #f1f5f9', paddingBottom: '0.75rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
-              <label style={{ fontSize: '0.75rem', fontWeight: '700', color: '#334155' }}>
-                📏 Length / Max Width (px)
-              </label>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <label style={{ fontSize: '0.68rem', color: '#64748b', display: 'flex', alignItems: 'center', gap: '0.25rem', cursor: 'pointer' }}>
-                  <input 
-                    type="checkbox" 
-                    checked={sizeConfig.isFullWidth || false} 
-                    onChange={(e) => updateSize('isFullWidth', e.target.checked)} 
-                  /> Full Width (100%)
-                </label>
-                <span style={{ fontSize: '0.75rem', fontWeight: '800', color: '#2563eb', backgroundColor: '#eff6ff', padding: '1px 6px', borderRadius: '4px' }}>
-                  {sizeConfig.isFullWidth ? '100%' : `${sizeConfig.width || 1280}px`}
-                </span>
-              </div>
-            </div>
-            
-            {!sizeConfig.isFullWidth && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                <input 
-                  type="range" 
-                  min={400} 
-                  max={1920} 
-                  step={10} 
-                  value={sizeConfig.width || 1280}
-                  onChange={(e) => updateSize('width', Number(e.target.value))}
-                  style={{ flex: 1, accentColor: '#2563eb', cursor: 'pointer' }}
-                />
-                <input 
-                  type="number" 
-                  min={400} 
-                  max={1920} 
-                  value={sizeConfig.width || 1280}
-                  onChange={(e) => updateSize('width', Number(e.target.value))}
-                  style={{ width: '75px', padding: '4px 6px', fontSize: '0.75rem', border: '1px solid #cbd5e1', borderRadius: '4px' }}
-                />
-              </div>
-            )}
-          </div>
-
-          {/* 2. SECTION HEIGHT (MIN HEIGHT IN PX) */}
-          <div style={{ borderBottom: '1px solid #f1f5f9', paddingBottom: '0.75rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
-              <label style={{ fontSize: '0.75rem', fontWeight: '700', color: '#334155' }}>
-                ↕️ Section Minimum Height (px)
-              </label>
-              <span style={{ fontSize: '0.75rem', fontWeight: '800', color: '#2563eb', backgroundColor: '#eff6ff', padding: '1px 6px', borderRadius: '4px' }}>
-                {sizeConfig.minHeight ? `${sizeConfig.minHeight}px` : 'Auto Height'}
-              </span>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-              <input 
-                type="range" 
-                min={0} 
-                max={900} 
-                step={10} 
-                value={sizeConfig.minHeight || 0}
-                onChange={(e) => updateSize('minHeight', Number(e.target.value))}
-                style={{ flex: 1, accentColor: '#2563eb', cursor: 'pointer' }}
-              />
-              <input 
-                type="number" 
-                min={0} 
-                max={900} 
-                value={sizeConfig.minHeight || 0}
-                onChange={(e) => updateSize('minHeight', Number(e.target.value))}
-                style={{ width: '75px', padding: '4px 6px', fontSize: '0.75rem', border: '1px solid #cbd5e1', borderRadius: '4px' }}
-              />
-            </div>
-          </div>
-
-          {/* 3. VERTICAL PADDING HEIGHT (TOP & BOTTOM SPACING IN PX) */}
-          <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
-              <label style={{ fontSize: '0.75rem', fontWeight: '700', color: '#334155' }}>
-                ↕️ Vertical Padding Height (Top & Bottom Spacing)
-              </label>
-              <span style={{ fontSize: '0.75rem', fontWeight: '800', color: '#2563eb', backgroundColor: '#eff6ff', padding: '1px 6px', borderRadius: '4px' }}>
-                {sizeConfig.paddingY !== undefined ? `${sizeConfig.paddingY}px` : '64px'}
-              </span>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-              <input 
-                type="range" 
-                min={0} 
-                max={160} 
-                step={4} 
-                value={sizeConfig.paddingY !== undefined ? sizeConfig.paddingY : 64}
-                onChange={(e) => updateSize('paddingY', Number(e.target.value))}
-                style={{ flex: 1, accentColor: '#2563eb', cursor: 'pointer' }}
-              />
-              <input 
-                type="number" 
-                min={0} 
-                max={160} 
-                value={sizeConfig.paddingY !== undefined ? sizeConfig.paddingY : 64}
-                onChange={(e) => updateSize('paddingY', Number(e.target.value))}
-                style={{ width: '75px', padding: '4px 6px', fontSize: '0.75rem', border: '1px solid #cbd5e1', borderRadius: '4px' }}
-              />
-            </div>
-          </div>
-
-        </div>
+      <div className="design-panel">
+        <h3>{custom ? custom.title : PAGES.find(([id]) => id === page)?.[1]}</h3>
+        {custom && <Row off={custom.hidden} onClick={() => setOpen('page')}>Name, address and Google text</Row>}
+        {(custom || page === 'home') ? (
+          <>
+            <ol className="design-sections">
+              {ids.map((id, i) => {
+                const name = SECTIONS[sectionType(id)].name;
+                const title = sectionValues(draft, id, storeSettings).title;
+                const off = hidden.includes(id);
+                return (
+                  <li key={id} className={off ? 'off' : ''} draggable onDragStart={(e) => { dragged.current = id; e.dataTransfer.effectAllowed = 'move'; }}
+                    onDragOver={e => e.preventDefault()} onDrop={(e) => { e.preventDefault(); const from = dragged.current; if (from && from !== id) changeIds(list => move(list, list.indexOf(from), list.indexOf(id))); }}>
+                    <GripVertical size={15} aria-hidden="true" />
+                    <button type="button" className="design-section-name" onClick={() => show(id)}><strong>{name}</strong>{title && <span>{title}</span>}</button>
+                    <button type="button" className="icon" aria-label={`Move ${name} up`} disabled={!i} onClick={() => { changeIds(list => move(list, i, i - 1)); setGoTo({ area: id, at: Date.now() }); }}><ArrowUp size={14} /></button>
+                    <button type="button" className="icon" aria-label={`Move ${name} down`} disabled={i === ids.length - 1} onClick={() => { changeIds(list => move(list, i, i + 1)); setGoTo({ area: id, at: Date.now() }); }}><ArrowDown size={14} /></button>
+                    <button type="button" className="icon" aria-pressed={!off} aria-label={off ? `Show ${name}` : `Hide ${name}`} onClick={() => toggle(id)}>{off ? <EyeOff size={15} /> : <Eye size={15} />}</button>
+                  </li>
+                );
+              })}
+            </ol>
+            <button type="button" className="btn btn-outline design-add-button" onClick={() => setOpen('add')}><Plus size={16} aria-hidden="true" /> Add a section</button>
+          </>
+        ) : <Row onClick={() => show(page === 'faq' ? 'help' : page)}>{SITE[page === 'faq' ? 'help' : page].name}</Row>}
+        <h3>On every page</h3>
+        {EVERYWHERE.map(key => <Row key={key} off={SITE[key].hide && hidden.includes(SITE[key].hide)} onClick={() => show(key)}>{SITE[key].name}</Row>)}
+        <h3>More</h3>
+        <Row onClick={() => setOpen('versions')}>Earlier versions</Row>
+        <Row onClick={() => setOpen('dashboard')}>Admin home page</Row>
       </div>
     );
   };
-
-  // Close popup helper on outer click
-  useEffect(() => {
-    function handleClickOutside(event) {
-      if (addMenuRef.current && !addMenuRef.current.contains(event.target)) {
-        setShowAddMenu(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
-  // Image File Uploader Helper with Canvas Compression (Fits within Firestore 1MB limits)
-  const handleJpgUpload = async (e, callback) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    try { callback(await readImage(file)); } catch (err) { showToast(`Error: ${err.message}`, 'error'); }
-  };
-
-  // Section List Mutation Helpers
-  const shiftSectionUp = (idx, e) => {
-    e.stopPropagation();
-    if (idx === 0) return;
-    const list = [...sectionsOrderList];
-    const temp = list[idx];
-    list[idx] = list[idx - 1];
-    list[idx - 1] = temp;
-    setSectionsOrderList(list);
-  };
-
-  const shiftSectionDown = (idx, e) => {
-    e.stopPropagation();
-    if (idx === sectionsOrderList.length - 1) return;
-    const list = [...sectionsOrderList];
-    const temp = list[idx];
-    list[idx] = list[idx + 1];
-    list[idx + 1] = temp;
-    setSectionsOrderList(list);
-  };
-
-  const deleteSectionItem = (idx, e) => {
-    e.stopPropagation();
-    const doDelete = () => {
-      const list = sectionsOrderList.filter((_, i) => i !== idx);
-      setSectionsOrderList(list);
-      setSelectedSection(null);
-    };
-    if (showConfirm) {
-      showConfirm('Remove Store Section', 'Are you sure you want to remove this section from your storefront?', doDelete);
-    } else {
-      doDelete();
-    }
-  };
-
-  const handleAddSection = (sectionType) => {
-    setSectionsOrderList([...sectionsOrderList, sectionType]);
-    setSelectedSection(sectionType);
-    setShowAddMenu(false);
-    setSearchQuery('');
-  };
-
-  const handleAddFaq = (e) => {
-    e.preventDefault();
-    if (!faqQ || !faqAns) return;
-    addFAQ({ question: faqQ, answer: faqAns });
-    setFaqQ('');
-    setFaqAns('');
-  };
-
-  const handleAddBlog = (e) => {
-    e.preventDefault();
-    if (!blogTitle || !blogSummary) return;
-    addBlog({
-      title: blogTitle,
-      summary: blogSummary,
-      category: 'Senior Care',
-      author: 'Clinical Lead',
-      date: new Date().toISOString().split('T')[0]
-    });
-    setBlogTitle('');
-    setBlogSummary('');
-  };
-
-  // Section Label Mappers
-  const getSectionLabel = (type) => {
-    switch (type) {
-      case 'hero': return 'Hero Header Section';
-      case 'trust': return 'Trust Badges Section';
-      case 'collections': return 'Collection List (Circles)';
-      case 'featured': case 'featured_collection': return 'Featured Collection Grid';
-      case 'banner': case 'slideshow': case 'confidence_banner': return 'Confidence Promo Slider Banner';
-      case 'offers': return 'Offers';
-      case 'recent': return 'Recently Viewed';
-      case 'brands': return 'Shop by Brand';
-      case 'image_banner': return 'Image Banner';
-      case 'collection_with_image': return 'Collection with Image';
-      case 'logo_list': return 'Brands Logo List';
-      case 'rich_text': return 'Rich Text Details';
-      case 'video': return 'Video Showcase (YouTube)';
-      case 'faq': return 'FAQ Centre Accordion';
-      case 'blog': return 'Caregiver Blog Posts';
-      case 'cta': return 'Call to Action Consultation';
-      default: return type.charAt(0).toUpperCase() + type.slice(1).replace(/[-_]/g, ' ') + ' Section';
-    }
-  };
-
-  // Add section options list (Matching exact Shopify taxonomy)
-  const sectionOptions = [
-    { type: 'banner', name: 'Image with text overlay / Slider', category: 'Banners', desc: 'Promo slider banner with background image, title, and action buttons.' },
-    { type: 'image_banner', name: 'Image banner', category: 'Banners', desc: 'Large image banner with overlay text and direct shop catalog link.' },
-    { type: 'cta', name: 'Contact form / Consultation', category: 'Call to action', desc: 'Patient consultation hotline banner & lead form.' },
-    { type: 'collections', name: 'Collection list', category: 'Collections', desc: 'Circular category navigation row for fast medical equipment browsing.' },
-    { type: 'collection_with_image', name: 'Collection with image', category: 'Collections', desc: 'Featured category showcase side-by-side with an uploaded banner.' },
-    { type: 'featured', name: 'Featured collection', category: 'Collections', desc: 'Top grid listing curated catalog items.' },
-    { type: 'offers', name: 'Offers', category: 'Products', desc: 'The four biggest real reductions from MRP, picked automatically.' },
-    { type: 'recent', name: 'Recently viewed', category: 'Products', desc: 'Products this shopper looked at before. Hidden for new visitors.' },
-    { type: 'brands', name: 'Shop by brand', category: 'Collections', desc: 'The brands you stock most, each opening its products.' },
-    { type: 'blog', name: 'Caregiver Blog posts', category: 'Content', desc: 'Horizontal medical advice and care guide summary cards.' },
-    { type: 'rich_text', name: 'Rich text', category: 'Content', desc: 'Focused brand mission, sterilization standards, or custom paragraph box.' },
-    { type: 'logo_list', name: 'Logo list', category: 'Media', desc: 'Display clinical partner, hospital, or brand logos.' },
-    { type: 'video', name: 'Video Showcase', category: 'Media', desc: 'Embed responsive product demo or hospital setup YouTube video.' },
-    { type: 'hero', name: 'Hero header banner', category: 'Products', desc: 'Primary landing section highlighting home healthcare solutions.' },
-    { type: 'faq', name: 'Frequently Asked Questions', category: 'Trust & social proof', desc: 'Accordion listings for rental deposits, setup, and home delivery.' },
-    { type: 'trust', name: 'Trust & Security Badges', category: 'Trust & social proof', desc: 'CDSCO compliance, free delivery, and sanitized equipment badges.' }
-  ];
-
-  const filteredOptions = sectionOptions.filter(opt => 
-    opt.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
-    opt.category.toLowerCase().includes(searchQuery.toLowerCase())
-  );
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100% + 3rem)', margin: '-1.5rem', backgroundColor: '#f8fafc' }} className="animate-fade-in">
-      
-      {/* Top Customizer Header */}
-      <div style={{ 
-        height: '56px', 
-        backgroundColor: '#ffffff', 
-        borderBottom: '1px solid #e2e8f0', 
-        display: 'flex', 
-        alignItems: 'center', 
-        justifyContent: 'space-between', 
-        padding: '0 1.5rem',
-        flexShrink: 0
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-          <span style={{ fontWeight: '700', fontSize: '0.9rem', color: '#1e293b' }}>Current Theme Final</span>
-          <span style={{ backgroundColor: '#def7ec', color: '#03543f', fontSize: '0.7rem', padding: '2px 8px', borderRadius: '10px', fontWeight: '700' }}>Active</span>
-          <div style={{ width: '1px', height: '20px', backgroundColor: '#cbd5e1' }}></div>
-          <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>Home page template</span>
+    <div className={`design${previewing ? ' previewing' : ''}`}>
+      <div className="design-bar">
+        <h1 className="sr-only">Online Store</h1>
+        <label><span className="sr-only">Page to edit</span>
+          <select className="form-input" value={page} onChange={e => (e.target.value === 'new' ? addPage() : openPage(e.target.value))}>
+            {PAGES.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+            {pages.length > 0 && <optgroup label="Your own pages">{pages.map(p => <option key={p.id} value={p.id}>{p.title || 'New page'}</option>)}</optgroup>}
+            <option value="new">+ New page</option>
+          </select>
+        </label>
+        <div className="design-devices" role="group" aria-label="Preview size">
+          {WIDTHS.map(([id, name, Icon]) => <button key={id} type="button" aria-pressed={device === id} aria-label={name} title={name} onClick={() => setDevice(id)}><Icon size={17} aria-hidden="true" /></button>)}
         </div>
-
-        {/* Viewport switchers */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '2px' }}>
-          <button 
-            onClick={() => setViewportMode('desktop')} 
-            style={{ 
-              padding: '4px 8px', 
-              borderRadius: '4px', 
-              backgroundColor: viewportMode === 'desktop' ? '#eff6ff' : 'transparent',
-              color: viewportMode === 'desktop' ? '#2563eb' : '#64748b',
-              border: 'none',
-              cursor: 'pointer'
-            }}
-            title="Desktop View"
-          >
-            <Monitor size={16} />
-          </button>
-          <button 
-            onClick={() => setViewportMode('mobile')} 
-            style={{ 
-              padding: '4px 8px', 
-              borderRadius: '4px', 
-              backgroundColor: viewportMode === 'mobile' ? '#eff6ff' : 'transparent',
-              color: viewportMode === 'mobile' ? '#2563eb' : '#64748b',
-              border: 'none',
-              cursor: 'pointer'
-            }}
-            title="Mobile View"
-          >
-            <Smartphone size={16} />
-          </button>
-        </div>
-
-        <div>
-          {hasUnsavedChanges ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-              <span style={{ fontSize: '0.78rem', fontWeight: '700', color: '#ea580c', display: 'flex', alignItems: 'center', gap: '0.35rem', backgroundColor: '#fff7ed', padding: '4px 10px', borderRadius: '6px', border: '1px solid #ffedd5' }}>
-                ⚠️ Unsaved changes
-              </span>
-              <button 
-                type="button"
-                onClick={handleDiscardChanges}
-                style={{ backgroundColor: '#ffffff', color: '#64748b', border: '1px solid #cbd5e1', padding: '0.4rem 0.85rem', borderRadius: '6px', fontSize: '0.78rem', fontWeight: '700', cursor: 'pointer' }}
-              >
-                Discard
-              </button>
-              <button 
-                type="button"
-                onClick={handleSaveAll}
-                style={{ backgroundColor: '#2563eb', color: '#ffffff', border: 'none', padding: '0.4rem 1.15rem', borderRadius: '6px', fontSize: '0.78rem', fontWeight: '700', cursor: 'pointer', boxShadow: '0 2px 4px rgba(37, 99, 235, 0.2)' }}
-              >
-                {saving ? 'Saving…' : 'Save Theme'}
-              </button>
-            </div>
-          ) : (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: '#16a34a', fontSize: '0.78rem', fontWeight: '700', backgroundColor: '#f0fdf4', padding: '4px 12px', borderRadius: '6px', border: '1px solid #bbf7d0' }}>
-              <CheckCircle2 size={15} /> All changes saved
-            </div>
-          )}
+        <button type="button" className="icon" aria-label="Undo" title="Undo" disabled={!design.canUndo} onClick={design.undo}><Undo2 size={17} /></button>
+        <button type="button" className="icon" aria-label="Redo" title="Redo" disabled={!design.canRedo} onClick={design.redo}><Redo2 size={17} /></button>
+        <a className="icon design-visit" href={custom ? `/pages/${custom.slug}` : page === 'services' || page === 'faq' ? `/${page}` : page === 'home' ? '/' : '/collections/all'} target="_blank" rel="noreferrer" aria-label="Open the website" title="Open the website"><ExternalLink size={17} /></a>
+        <span className="design-state" role="status">{dirty ? <span className="admin-unsaved">Not saved yet</span> : 'Everything is saved'}</span>
+        <button type="button" className="btn btn-outline design-toggle" onClick={() => setPreviewing(p => !p)}>{previewing ? 'Edit' : 'Preview'}</button>
+        <button type="button" className="btn btn-outline" disabled={!dirty || saving} onClick={() => showConfirm('Discard your changes?', 'Everything you changed here since the last save will be lost.', () => { design.clear(); setOpen(null); }, 'Discard')}>Discard</button>
+        <button type="button" className="btn btn-primary" disabled={!dirty || saving} onClick={save}>{saving ? 'Saving…' : 'Save'}</button>
+      </div>
+      <div className="design-body">
+        <aside className="design-side" aria-label="What to edit">{panel()}</aside>
+        <div className={`design-preview ${device}`}>
+          <Preview draft={draft} page={page} width={WIDTHS.find(([id]) => id === device)[3]} selected={open} goTo={goTo} onSelect={pick} />
         </div>
       </div>
-
-      {/* Editor Split Pane */}
-      <div style={{ display: 'flex', flex: 1, overflow: 'hidden', position: 'relative' }}>
-        
-        {/* Left Control Panel */}
-        <div style={{ width: '340px', borderRight: '1px solid #e2e8f0', backgroundColor: '#ffffff', display: 'flex', flexDirection: 'column', height: '100%', overflowY: 'auto' }}>
-          {selectedSection === null ? (
-            /* Home Page Sections List Mode */
-            <div style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-              
-              {/* Header/Branding settings group */}
-              <div>
-                <h4 style={{ fontSize: '0.75rem', fontWeight: '800', color: '#64748b', textTransform: 'uppercase', marginBottom: '0.5rem' }}>Header & Branding</h4>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-                  <button 
-                    onClick={() => setSelectedSection('branding')}
-                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', padding: '0.65rem', border: '1px solid #e2e8f0', borderRadius: '6px', backgroundColor: '#ffffff', cursor: 'pointer', textAlign: 'left' }}
-                  >
-                    <span style={{ fontSize: '0.8rem', fontWeight: '600', color: '#334155' }}>Palette & Theme Presets</span>
-                    <ChevronRight size={14} style={{ color: '#94a3b8' }} />
-                  </button>
-                  <button 
-                    onClick={() => setSelectedSection('admin_dashboard_widgets')}
-                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', padding: '0.65rem', border: '1px solid #e2e8f0', borderRadius: '6px', backgroundColor: selectedSection === 'admin_dashboard_widgets' ? '#eff6ff' : '#ffffff', cursor: 'pointer', textAlign: 'left' }}
-                  >
-                    <span style={{ fontSize: '0.8rem', fontWeight: '600', color: '#334155' }}>Admin Home Dashboard Data</span>
-                    <ChevronRight size={14} style={{ color: '#94a3b8' }} />
-                  </button>
-                  <div 
-                    onClick={() => setSelectedSection('header_branding')}
-                    style={{ 
-                      display: 'flex', 
-                      alignItems: 'center', 
-                      justifyContent: 'space-between', 
-                      width: '100%', 
-                      padding: '0.65rem', 
-                      border: '1px solid #e2e8f0', 
-                      borderRadius: '6px', 
-                      backgroundColor: (hiddenSections.includes('announcementBar') && hiddenSections.includes('header')) ? '#f8fafc' : '#ffffff', 
-                      cursor: 'pointer' 
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                      <span style={{ fontSize: '0.8rem', fontWeight: '600', color: (hiddenSections.includes('announcementBar') && hiddenSections.includes('header')) ? '#94a3b8' : '#334155' }}>
-                        Logo & Announcement Bar
-                      </span>
-                      {(hiddenSections.includes('announcementBar') || hiddenSections.includes('header')) && (
-                        <span style={{ fontSize: '0.6rem', padding: '1px 5px', borderRadius: '4px', backgroundColor: '#fee2e2', color: '#dc2626', fontWeight: '700' }}>
-                          {hiddenSections.includes('announcementBar') && hiddenSections.includes('header') ? 'Hidden' : 'Partially Hidden'}
-                        </span>
-                      )}
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                      <button 
-                        type="button"
-                        onClick={(e) => toggleHideSection('announcementBar', e)}
-                        style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: hiddenSections.includes('announcementBar') ? '#ef4444' : '#10b981', padding: '2px' }}
-                        title={hiddenSections.includes('announcementBar') ? 'Unhide Announcement Bar' : 'Hide Announcement Bar'}
-                      >
-                        {hiddenSections.includes('announcementBar') ? <EyeOff size={14} /> : <Eye size={14} />}
-                      </button>
-                      <ChevronRight size={14} style={{ color: '#94a3b8' }} />
-                    </div>
-                  </div>
-                  <div 
-                    onClick={() => setSelectedSection('navigation_menu')}
-                    style={{ 
-                      display: 'flex', 
-                      alignItems: 'center', 
-                      justifyContent: 'space-between', 
-                      width: '100%', 
-                      padding: '0.65rem', 
-                      border: '1px solid #e2e8f0', 
-                      borderRadius: '6px', 
-                      backgroundColor: hiddenSections.includes('navigation_menu') ? '#f8fafc' : '#ffffff', 
-                      cursor: 'pointer' 
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                      <span style={{ fontSize: '0.8rem', fontWeight: '600', color: hiddenSections.includes('navigation_menu') ? '#94a3b8' : '#334155' }}>
-                        Navigation Menu Links
-                      </span>
-                      {hiddenSections.includes('navigation_menu') && (
-                        <span style={{ fontSize: '0.6rem', padding: '1px 5px', borderRadius: '4px', backgroundColor: '#fee2e2', color: '#dc2626', fontWeight: '700' }}>
-                          Hidden
-                        </span>
-                      )}
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                      <button 
-                        type="button"
-                        onClick={(e) => toggleHideSection('navigation_menu', e)}
-                        style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: hiddenSections.includes('navigation_menu') ? '#ef4444' : '#10b981', padding: '2px' }}
-                        title={hiddenSections.includes('navigation_menu') ? 'Unhide Navigation Bar' : 'Hide Navigation Bar'}
-                      >
-                        {hiddenSections.includes('navigation_menu') ? <EyeOff size={14} /> : <Eye size={14} />}
-                      </button>
-                      <ChevronRight size={14} style={{ color: '#94a3b8' }} />
-                    </div>
-                  </div>
-
-                  <button 
-                    type="button"
-                    onClick={() => setSelectedSection('catalog_pagination')}
-                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', padding: '0.65rem', border: '1px solid #e2e8f0', borderRadius: '6px', backgroundColor: selectedSection === 'catalog_pagination' ? '#eff6ff' : '#ffffff', cursor: 'pointer', textAlign: 'left', marginTop: '0.35rem' }}
-                  >
-                    <span style={{ fontSize: '0.8rem', fontWeight: '600', color: selectedSection === 'catalog_pagination' ? '#2563eb' : '#334155' }}>Catalog Pagination ({productsPerPage} / page)</span>
-                    <ChevronRight size={14} style={{ color: '#94a3b8' }} />
-                  </button>
-                </div>
-              </div>
-
-              {/* Template blocks list - loaded dynamically */}
-              <div>
-                <h4 style={{ fontSize: '0.75rem', fontWeight: '800', color: '#64748b', textTransform: 'uppercase', marginBottom: '0.5rem' }}>Template Sections</h4>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', marginBottom: '1rem' }}>
-                  {sectionsOrderList.map((secType, idx) => {
-                    const isHidden = hiddenSections.includes(secType);
-                    return (
-                      <div 
-                        key={`${secType}-${idx}`}
-                        onClick={() => setSelectedSection(secType)}
-                        style={{ 
-                          display: 'flex', 
-                          alignItems: 'center', 
-                          justifyContent: 'space-between', 
-                          width: '100%', 
-                          padding: '0.5rem 0.65rem', 
-                          border: '1px solid #e2e8f0', 
-                          borderRadius: '6px', 
-                          backgroundColor: isHidden ? '#f8fafc' : '#ffffff', 
-                          cursor: 'pointer',
-                          opacity: isHidden ? 0.75 : 1
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', overflow: 'hidden' }}>
-                          <span style={{ fontSize: '0.8rem', fontWeight: '600', color: isHidden ? '#94a3b8' : '#334155', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', maxWidth: '120px', textDecoration: isHidden ? 'line-through' : 'none' }}>
-                            {getSectionLabel(secType)}
-                          </span>
-                          {isHidden && (
-                            <span style={{ fontSize: '0.58rem', padding: '1px 4px', borderRadius: '3px', backgroundColor: '#fee2e2', color: '#dc2626', fontWeight: '700' }}>
-                              Hidden
-                            </span>
-                          )}
-                        </div>
-                        
-                        <div style={{ display: 'flex', gap: '0.15rem', alignItems: 'center' }}>
-                          <button 
-                            type="button"
-                            onClick={(e) => toggleHideSection(secType, e)}
-                            style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: isHidden ? '#ef4444' : '#10b981', padding: '2px', marginRight: '2px' }}
-                            title={isHidden ? "Unhide section" : "Hide section"}
-                          >
-                            {isHidden ? <EyeOff size={14} /> : <Eye size={14} />}
-                          </button>
-                          <button 
-                            disabled={idx === 0} 
-                            onClick={(e) => shiftSectionUp(idx, e)}
-                            style={{ border: 'none', background: 'transparent', cursor: idx === 0 ? 'not-allowed' : 'pointer', color: '#94a3b8', padding: '2px' }}
-                            title="Move up"
-                          >
-                            <ArrowUp size={12} />
-                          </button>
-                          <button 
-                            disabled={idx === sectionsOrderList.length - 1} 
-                            onClick={(e) => shiftSectionDown(idx, e)}
-                            style={{ border: 'none', background: 'transparent', cursor: idx === sectionsOrderList.length - 1 ? 'not-allowed' : 'pointer', color: '#94a3b8', padding: '2px' }}
-                            title="Move down"
-                          >
-                            <ArrowDown size={12} />
-                          </button>
-                          <button 
-                            onClick={(e) => deleteSectionItem(idx, e)}
-                            style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#ef4444', padding: '2px', marginLeft: '4px' }}
-                            title="Remove section"
-                          >
-                            <Trash size={12} />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* ADD SECTION TRIGGER */}
-                <button 
-                  onClick={() => setShowAddMenu(!showAddMenu)}
-                  style={{ 
-                    display: 'flex', 
-                    alignItems: 'center', 
-                    justifyContent: 'center', 
-                    gap: '0.4rem', 
-                    width: '100%', 
-                    padding: '0.6rem', 
-                    border: '2px dashed #cbd5e1', 
-                    borderRadius: '6px', 
-                    backgroundColor: '#f8fafc', 
-                    color: '#2563eb', 
-                    fontWeight: '700', 
-                    fontSize: '0.8rem', 
-                    cursor: 'pointer' 
-                  }}
-                >
-                  <Plus size={14} /> Add section
-                </button>
-              </div>
-
-              {/* Footer settings group */}
-              <div>
-                <h4 style={{ fontSize: '0.75rem', fontWeight: '800', color: '#64748b', textTransform: 'uppercase', marginBottom: '0.5rem' }}>Footer group</h4>
-                <div 
-                  onClick={() => setSelectedSection('footer')}
-                  style={{ 
-                    display: 'flex', 
-                    alignItems: 'center', 
-                    justifyContent: 'space-between', 
-                    width: '100%', 
-                    padding: '0.65rem', 
-                    border: '1px solid #e2e8f0', 
-                    borderRadius: '6px', 
-                    backgroundColor: hiddenSections.includes('footer') ? '#f8fafc' : '#ffffff', 
-                    cursor: 'pointer' 
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                    <span style={{ fontSize: '0.8rem', fontWeight: '600', color: hiddenSections.includes('footer') ? '#94a3b8' : '#334155' }}>
-                      Footer / Branding Group
-                    </span>
-                    {hiddenSections.includes('footer') && (
-                      <span style={{ fontSize: '0.6rem', padding: '1px 5px', borderRadius: '4px', backgroundColor: '#fee2e2', color: '#dc2626', fontWeight: '700' }}>
-                        Hidden
-                      </span>
-                    )}
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                    <button 
-                      type="button"
-                      onClick={(e) => toggleHideSection('footer', e)}
-                      style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: hiddenSections.includes('footer') ? '#ef4444' : '#10b981', padding: '2px' }}
-                      title={hiddenSections.includes('footer') ? 'Unhide Footer' : 'Hide Footer'}
-                    >
-                      {hiddenSections.includes('footer') ? <EyeOff size={14} /> : <Eye size={14} />}
-                    </button>
-                    <ChevronRight size={14} style={{ color: '#94a3b8' }} />
-                  </div>
-                </div>
-              </div>
-
-            </div>
-          ) : (
-            /* Inner Section Customizer Inputs */
-            <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-              <div style={{ 
-                padding: '1rem', 
-                borderBottom: '1px solid #e2e8f0', 
-                display: 'flex', 
-                alignItems: 'center', 
-                gap: '0.5rem',
-                backgroundColor: '#f8fafc' 
-              }}>
-                <button 
-                  onClick={() => setSelectedSection(null)} 
-                  style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#2563eb', padding: '4px' }}
-                >
-                  <ArrowLeft size={16} />
-                </button>
-                <span style={{ fontSize: '0.8rem', fontWeight: '800', color: '#1e293b' }}>
-                  Edit {selectedSection.replace('_', ' ').toUpperCase()}
-                </span>
-              </div>
-
-              <div style={{ padding: '1.25rem', flex: 1, overflowY: 'auto' }}>
-                
-                {/* Palette & Theme Presets */}
-                {selectedSection === 'catalog_pagination' && (
-                  <div>
-                    <h4 style={{ fontSize: '0.9rem', fontWeight: '800', marginBottom: '0.5rem', color: '#1e293b' }}>Catalog Pagination & Products Per Page</h4>
-                    <p style={{ fontSize: '0.78rem', color: '#64748b', marginBottom: '1.25rem', lineHeight: '1.4' }}>
-                      Choose how many products display per page on your storefront catalog before pagination controls appear.
-                    </p>
-                    
-                    <div className="form-group">
-                      <label className="form-label" style={{ fontWeight: '700' }}>Products Per Page (Rows Preset)</label>
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginBottom: '1rem' }}>
-                        {[
-                          { count: 20, label: '20 Items (5 Rows)' },
-                          { count: 24, label: '24 Items (6 Rows)' },
-                          { count: 40, label: '40 Items (10 Rows)' },
-                          { count: 60, label: '60 Items (15 Rows)' }
-                        ].map(opt => (
-                          <button
-                            key={opt.count}
-                            type="button"
-                            onClick={() => setProductsPerPage(opt.count)}
-                            style={{
-                              padding: '0.6rem',
-                              border: '1px solid',
-                              borderColor: Number(productsPerPage) === opt.count ? '#2563eb' : '#cbd5e1',
-                              backgroundColor: Number(productsPerPage) === opt.count ? '#eff6ff' : '#ffffff',
-                              color: Number(productsPerPage) === opt.count ? '#1d4ed8' : '#334155',
-                              borderRadius: '6px',
-                              fontSize: '0.75rem',
-                              fontWeight: '700',
-                              cursor: 'pointer'
-                            }}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="form-group">
-                      <label className="form-label">Custom Products Per Page</label>
-                      <input 
-                        type="number" 
-                        min={4} 
-                        max={120}
-                        className="form-input"
-                        value={productsPerPage} 
-                        onChange={(e) => setProductsPerPage(Math.max(1, Number(e.target.value)))} 
-                      />
-                    </div>
-                  </div>
-                )}
-                {selectedSection === 'branding' && (
-                  <div>
-                    <h4 style={{ fontSize: '0.85rem', fontWeight: '700', marginBottom: '0.75rem', color: '#1e293b' }}>Primary Theme Color</h4>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginBottom: '1.5rem' }}>
-                      {[
-                        { id: 'teal', label: 'Healing Teal', hex: '#1b8a7a' },
-                        { id: 'emerald', label: 'Emerald Health', hex: '#10b981' },
-                        { id: 'blue', label: 'Clinical Blue', hex: '#3b82f6' },
-                        { id: 'purple', label: 'Slate Purple', hex: '#8b5cf6' },
-                        { id: 'crimson', label: 'Crimson Red', hex: '#ef4444' },
-                        { id: 'amber', label: 'Warm Amber', hex: '#f59e0b' },
-                        { id: 'dark', label: 'Modern Dark', hex: '#1e293b' }
-                      ].map(opt => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => {
-                            updateLayout({ themeColors: opt.id });
-                          }}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '0.5rem',
-                            padding: '0.5rem 0.65rem',
-                            border: '1px solid',
-                            borderColor: (layout?.themeColors || themeColors) === opt.id ? '#2563eb' : '#e2e8f0',
-                            backgroundColor: (layout?.themeColors || themeColors) === opt.id ? '#eff6ff' : '#ffffff',
-                            borderRadius: '6px',
-                            cursor: 'pointer',
-                            fontSize: '0.75rem',
-                            fontWeight: '600'
-                          }}
-                        >
-                          <span style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: opt.hex, flexShrink: 0 }}></span>
-                          <span style={{ flex: 1, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>{opt.label}</span>
-                        </button>
-                      ))}
-                    </div>
-
-                    <h4 style={{ fontSize: '0.85rem', fontWeight: '700', marginBottom: '0.75rem', color: '#1e293b' }}>Product List / Card Color</h4>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
-                      {[
-                        { id: 'white', label: 'Pure White', hex: '#ffffff' },
-                        { id: 'slate', label: 'Soft Slate', hex: '#f8fafc' },
-                        { id: 'mint', label: 'Mint Warmth', hex: '#f0fdf4' },
-                        { id: 'ice', label: 'Ice Blue', hex: '#f0f9ff' },
-                        { id: 'cream', label: 'Warm Cream', hex: '#fffbeb' },
-                        { id: 'dark', label: 'Dark Slate', hex: '#1e293b' }
-                      ].map(opt => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => {
-                            updateLayout({ productListColor: opt.id });
-                          }}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '0.5rem',
-                            padding: '0.5rem 0.65rem',
-                            border: '1px solid',
-                            borderColor: (layout?.productListColor || productListColor) === opt.id ? '#2563eb' : '#e2e8f0',
-                            backgroundColor: (layout?.productListColor || productListColor) === opt.id ? '#eff6ff' : '#ffffff',
-                            borderRadius: '6px',
-                            cursor: 'pointer',
-                            fontSize: '0.75rem',
-                            fontWeight: '600'
-                          }}
-                        >
-                          <span style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: opt.hex, border: '1px solid #cbd5e1', flexShrink: 0 }}></span>
-                          <span style={{ flex: 1, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>{opt.label}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Admin Dashboard Widgets Form */}
-                {selectedSection === 'admin_dashboard_widgets' && (
-                  <div>
-                    <h4 style={{ fontSize: '0.85rem', fontWeight: '700', marginBottom: '0.35rem', color: '#1e293b' }}>Admin Home Dashboard Data Widgets</h4>
-                    <p style={{ fontSize: '0.75rem', color: '#64748b', marginBottom: '1.25rem' }}>Customize which cards & metrics to show on your Admin Home Page.</p>
-
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
-                      {[
-                        { key: 'showRevenue', label: 'Sales' },
-                        { key: 'showTotalOrders', label: 'Orders' },
-                        { key: 'showConversionRate', label: 'Average order' },
-                        { key: 'showFulfillment', label: 'Orders to send' },
-                        { key: 'showTotalProducts', label: 'Products' },
-                        { key: 'showLowStock', label: 'Low in stock' },
-                        { key: 'showSalesChart', label: 'Sales chart' },
-                        { key: 'showTaskCenter', label: 'To do' },
-                        { key: 'showRecentTransactions', label: 'Latest orders' }
-                      ].map(w => {
-                        const activeWidgets = {
-                          showRevenue: true, showTotalOrders: true, showConversionRate: true,
-                          showFulfillment: true, showTotalProducts: true, showLowStock: true,
-                          showSalesChart: true, showTaskCenter: true, showRecentTransactions: true,
-                          ...(layout?.adminDashboardWidgets || {})
-                        };
-                        const isEnabled = activeWidgets[w.key] !== false;
-
-                        return (
-                          <div key={w.key} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.6rem 0.75rem', border: '1px solid #e2e8f0', borderRadius: '6px', backgroundColor: isEnabled ? '#ffffff' : '#f8fafc' }}>
-                            <span style={{ fontSize: '0.78rem', fontWeight: '600', color: isEnabled ? '#1e293b' : '#94a3b8' }}>{w.label}</span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const updated = { ...activeWidgets, [w.key]: !isEnabled };
-                                updateLayout({ adminDashboardWidgets: updated });
-                                  }}
-                              style={{
-                                padding: '2px 8px',
-                                borderRadius: '12px',
-                                border: '1px solid',
-                                borderColor: isEnabled ? '#2563eb' : '#cbd5e1',
-                                backgroundColor: isEnabled ? '#eff6ff' : '#f1f5f9',
-                                color: isEnabled ? '#1d4ed8' : '#64748b',
-                                fontWeight: '700',
-                                fontSize: '0.7rem',
-                                cursor: 'pointer'
-                              }}
-                            >
-                              {isEnabled ? 'Shown' : 'Hidden'}
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {/* Header Announcement Form */}
-                {selectedSection === 'header_branding' && (
-                  <div>
-                    {renderVisibilityBanner('announcementBar', 'Announcement Bar')}
-                    {renderVisibilityBanner('header', 'Header Logo & Search Bar')}
-                    <div className="form-group">
-                      <label className="form-label">Branding Navbar Text</label>
-                      <input type="text" className="form-input" value={logoText} onChange={(e) => setLogoText(e.target.value)} />
-                    </div>
-                    <div className="form-group">
-                      <label className="form-label">Header Alert Announcement Bar</label>
-                      <input type="text" className="form-input" value={announcementBar} onChange={(e) => setAnnouncementBar(e.target.value)} />
-                    </div>
-                  </div>
-                )}
-
-                {/* Navigation Menu Links Form */}
-                {selectedSection === 'navigation_menu' && (
-                  <div>
-                    {renderVisibilityBanner('navigation_menu', 'Navigation Menu Links')}
-                    <h4 style={{ fontSize: '0.9rem', fontWeight: '800', marginBottom: '1rem', color: '#1e293b' }}>Navigation Bar Links</h4>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-                      {navigationTabs.map((tab, idx) => (
-                        <div key={tab.id || idx} style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '1rem', backgroundColor: '#f8fafc' }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
-                            <span style={{ fontSize: '0.75rem', fontWeight: '700', color: '#475569', textTransform: 'uppercase' }}>
-                              Item #{idx + 1} ({tab.id})
-                            </span>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                              <button 
-                                type="button"
-                                disabled={idx === 0} 
-                                onClick={() => {
-                                  const updated = [...navigationTabs];
-                                  const [moved] = updated.splice(idx, 1);
-                                  updated.splice(idx - 1, 0, moved);
-                                  setNavigationTabs(updated);
-                                }}
-                                className="btn btn-ghost" style={{ padding: '2px 6px', fontSize: '0.72rem', cursor: idx === 0 ? 'not-allowed' : 'pointer', opacity: idx === 0 ? 0.4 : 1 }} title="Move Up"
-                              >
-                                ▲ Up
-                              </button>
-                              <button 
-                                type="button"
-                                disabled={idx === navigationTabs.length - 1} 
-                                onClick={() => {
-                                  const updated = [...navigationTabs];
-                                  const [moved] = updated.splice(idx, 1);
-                                  updated.splice(idx + 1, 0, moved);
-                                  setNavigationTabs(updated);
-                                }}
-                                className="btn btn-ghost" style={{ padding: '2px 6px', fontSize: '0.72rem', cursor: idx === navigationTabs.length - 1 ? 'not-allowed' : 'pointer', opacity: idx === navigationTabs.length - 1 ? 0.4 : 1 }} title="Move Down"
-                              >
-                                ▼ Down
-                              </button>
-                              {navigationTabs.length > 1 && (
-                                <button 
-                                  type="button"
-                                  className="btn btn-ghost" 
-                                  style={{ padding: '2px 6px', color: '#ef4444', fontSize: '0.72rem' }}
-                                  onClick={() => {
-                                    setNavigationTabs(prev => prev.filter((_, i) => i !== idx));
-                                  }}
-                                >
-                                  ✕ Delete
-                                </button>
-                              )}
-                            </div>
-                          </div>
-
-                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-                            <div className="form-group" style={{ marginBottom: 0 }}>
-                              <label className="form-label" style={{ fontWeight: '700', fontSize: '0.8rem' }}>Display Name</label>
-                              <input 
-                                type="text" 
-                                className="form-input" 
-                                placeholder="e.g. Hospital Beds"
-                                value={tab.label} 
-                                onChange={(e) => {
-                                  const updated = [...navigationTabs];
-                                  updated[idx] = { ...updated[idx], label: e.target.value };
-                                  setNavigationTabs(updated);
-                                }} 
-                              />
-                            </div>
-
-                            <div className="form-group" style={{ marginBottom: 0 }}>
-                              <label className="form-label" style={{ fontWeight: '700', fontSize: '0.8rem' }}>Select Collection / Link Target</label>
-                              <select
-                                className="form-input"
-                                value={currentName(tab.collection) || (tab.id === 'home' ? 'home' : tab.id === 'services' ? 'services' : tab.id === 'blog' ? 'blog' : tab.id === 'userPortal' ? 'userPortal' : 'All')}
-                                onChange={(e) => {
-                                  const updated = [...navigationTabs];
-                                  updated[idx] = { ...updated[idx], collection: e.target.value };
-                                  setNavigationTabs(updated);
-                                }}
-                                style={{ fontSize: '0.8rem' }}
-                              >
-                                <optgroup label="Collections">
-                                  <option value="All">All products</option>
-                                  {collectionOptions(currentName(tab.collection))}
-                                </optgroup>
-                                <optgroup label="Store Pages">
-                                  <option value="home">Home Page</option>
-                                  <option value="services">Care Services</option>
-                                  <option value="blog">Blog & FAQs</option>
-                                  <option value="userPortal">My Account</option>
-                                </optgroup>
-                              </select>
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-
-                      <button 
-                        type="button"
-                        className="btn btn-outline"
-                        onClick={() => {
-                          setNavigationTabs(prev => [
-                            ...prev,
-                            { id: `nav_${Date.now()}`, label: 'New Collection', collection: 'Home Care' }
-                          ]);
-                        }}
-                        style={{ marginTop: '0.5rem', width: '100%', borderStyle: 'dashed' }}
-                      >
-                        + Add Navigation Menu Item
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Hero Header Form */}
-                {selectedSection === 'hero' && (
-                  <div>
-                    {renderVisibilityBanner('hero', 'Hero Header Banner')}
-                    <div className="form-group">
-                      <label className="form-label">Hero Title Text</label>
-                      <input type="text" className="form-input" value={heroTitle} onChange={(e) => setHeroTitle(e.target.value)} />
-                    </div>
-                    <div className="form-group">
-                      <label className="form-label">Hero Subtitle Description</label>
-                      <textarea 
-                        className="form-input" 
-                        style={{ minHeight: '80px', fontFamily: 'inherit' }} 
-                        value={heroSubtitle} 
-                        onChange={(e) => setHeroSubtitle(e.target.value)}
-                      ></textarea>
-                    </div>
-                    <div className="form-group">
-                      <label className="form-label" htmlFor="hero-cta">Main button text</label>
-                      <input id="hero-cta" type="text" className="form-input" maxLength={40} value={values.heroCTA} placeholder="Browse products" onChange={(e) => set('heroCTA')(e.target.value)} />
-                    </div>
-                    <div className="form-group">
-                      <label className="form-label" htmlFor="hero-photo">Photo (your shop, team or a product)</label>
-                      <input id="hero-photo" type="file" accept="image/*" style={{ fontSize: '0.75rem', display: 'block', width: '100%' }} onChange={(e) => handleJpgUpload(e, set('heroImage'))} />
-                      {values.heroImage ? (
-                        <>
-                          <img src={values.heroImage} alt="Top photo" style={{ width: '100%', height: '110px', objectFit: 'cover', borderRadius: '4px', marginTop: '0.5rem' }} />
-                          <button type="button" className="btn btn-outline" style={{ marginTop: '0.5rem' }} onClick={() => set('heroImage')('')}>Remove photo</button>
-                        </>
-                      ) : <p style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.35rem' }}>Without one, a photo of one of your hospital beds is shown.</p>}
-                    </div>
-                  </div>
-                )}
-
-                {/* Trust Section details */}
-                {selectedSection === 'trust' && (
-                  <div>
-                    {renderVisibilityBanner('trust', 'Trust Badges Section')}
-                    {renderSectionSizeControls('trust')}
-                    <h4 style={{ fontSize: '0.85rem', fontWeight: '700', marginBottom: '0.5rem', color: '#1e293b' }}>Trust Badges Details</h4>
-                    <p style={{ fontSize: '0.75rem', color: '#64748b', lineHeight: '1.4' }}>
-                      This section displays core value metrics (Express shipping, Easy returns, verified medical safety, and B2B GST billing credits).
-                    </p>
-                  </div>
-                )}
-
-                {selectedSection === 'collections' && (
-                  <div>
-                    {renderVisibilityBanner('collections', 'Shop by category')}
-                    {renderSectionSizeControls('collections')}
-                    <p style={{ fontSize: '0.8rem', color: '#475569', marginBottom: '0.75rem' }}>This section shows your collections, in this order:</p>
-                    <ol style={{ fontSize: '0.8rem', paddingLeft: '1.25rem', marginBottom: '1rem', lineHeight: 1.7 }}>
-                      {collections.map(c => <li key={c.slug} style={c.hideOnHome ? { color: '#94a3b8' } : undefined}>{c.name}{c.hideOnHome ? ' (not on the home page)' : ''}</li>)}
-                    </ol>
-                    <button type="button" className="btn btn-outline" style={{ width: '100%' }} onClick={() => (hasUnsavedChanges
-                      ? showConfirm('Leave without saving?', 'Your unsaved changes on this page will be lost.', () => setActiveAdminTab('collections'), 'Leave')
-                      : setActiveAdminTab('collections'))}>
-                      Edit names, pictures and order in Collections
-                    </button>
-                  </div>
-                )}
-
-                {/* Confidence Promo Banner inputs */}
-                {(selectedSection === 'banner' || selectedSection === 'slideshow' || selectedSection === 'confidence_banner') && (
-                  <div>
-                    {renderVisibilityBanner(selectedSection, 'Confidence Promo Slider Banner')}
-                    {renderSectionSizeControls(selectedSection)}
-                    <div className="form-group" style={{ borderBottom: '1px solid #f1f5f9', paddingBottom: '1rem', marginBottom: '1rem' }}>
-                      <label className="form-label" style={{ fontWeight: '700' }}>Banner Cover Photo (Only JPG)</label>
-                      <input 
-                        type="file" 
-                        accept=".jpg,.jpeg" 
-                        onChange={(e) => handleJpgUpload(e, (dataUrl) => setBannerImage(dataUrl))}
-                        style={{ fontSize: '0.75rem', marginTop: '0.5rem', display: 'block', width: '100%' }}
-                      />
-                      {bannerImage && (
-                        <div style={{ marginTop: '0.75rem' }}>
-                          <span style={{ fontSize: '0.7rem', color: '#64748b', display: 'block' }}>Image Preview:</span>
-                          <img src={bannerImage} alt="Slideshow banner" style={{ width: '100%', height: '80px', objectFit: 'cover', borderRadius: '4px', border: '1px solid #cbd5e1', marginTop: '0.25rem' }} />
-                        </div>
-                      )}
-                    </div>
-                    <div className="form-group">
-                      <label className="form-label">Banner Header Title</label>
-                      <input type="text" className="form-input" value={bannerTitle} onChange={(e) => setBannerTitle(e.target.value)} />
-                    </div>
-                    <div className="form-group">
-                      <label className="form-label">Banner Subtitle Promo</label>
-                      <textarea className="form-input" style={{ minHeight: '60px', fontFamily: 'inherit' }} value={bannerSubtitle} onChange={(e) => setBannerSubtitle(e.target.value)}></textarea>
-                    </div>
-                    {bannerImage && <button type="button" className="btn btn-outline" style={{ marginBottom: '1rem' }} onClick={() => setBannerImage('')}>Remove banner photo</button>}
-                    <div className="form-group">
-                      <label className="form-label" htmlFor="banner-button">Button text</label>
-                      <input id="banner-button" type="text" className="form-input" maxLength={40} value={values.bannerButton} placeholder="Shop now" onChange={(e) => set('bannerButton')(e.target.value)} />
-                    </div>
-                    <div className="form-group">
-                      <label className="form-label" htmlFor="banner-collection">Button opens</label>
-                      <select id="banner-collection" className="form-input" value={values.bannerCollection} onChange={(e) => set('bannerCollection')(e.target.value)}>
-                        <option value="All">All products</option>
-                        {collectionOptions(values.bannerCollection)}
-                      </select>
-                    </div>
-                  </div>
-                )}
-
-                {/* Image Banner editing form */}
-                {selectedSection === 'image_banner' && (
-                  <div>
-                    {renderVisibilityBanner('image_banner', 'Image Banner')}
-                    {renderSectionSizeControls('image_banner')}
-                    <div className="form-group" style={{ borderBottom: '1px solid #f1f5f9', paddingBottom: '1rem', marginBottom: '1rem' }}>
-                      <label className="form-label" style={{ fontWeight: '700' }}>Upload Banner Cover (Only JPG)</label>
-                      <input 
-                        type="file" 
-                        accept=".jpg,.jpeg" 
-                        onChange={(e) => handleJpgUpload(e, (dataUrl) => setImageBannerImage(dataUrl))}
-                        style={{ fontSize: '0.75rem', marginTop: '0.5rem', display: 'block', width: '100%' }}
-                      />
-                      {imageBannerImage && (
-                        <div style={{ marginTop: '0.75rem' }}>
-                          <img src={imageBannerImage} alt="Image banner preview" style={{ width: '100%', height: '80px', objectFit: 'cover', borderRadius: '4px', border: '1px solid #cbd5e1', marginTop: '0.25rem' }} />
-                        </div>
-                      )}
-                    </div>
-                    <div className="form-group">
-                      <label className="form-label">Banner Title</label>
-                      <input type="text" className="form-input" value={imageBannerTitle} onChange={(e) => setImageBannerTitle(e.target.value)} />
-                    </div>
-                    <div className="form-group">
-                      <label className="form-label">Banner Description</label>
-                      <textarea className="form-input" style={{ minHeight: '65px', fontFamily: 'inherit' }} value={imageBannerSubtitle} onChange={(e) => setImageBannerSubtitle(e.target.value)}></textarea>
-                    </div>
-                  </div>
-                )}
-
-                {/* Collection with Image editing form */}
-                {selectedSection === 'collection_with_image' && (
-                  <div>
-                    {renderVisibilityBanner('collection_with_image', 'Collection with Image')}
-                    {renderSectionSizeControls('collection_with_image')}
-                    <div className="form-group" style={{ borderBottom: '1px solid #f1f5f9', paddingBottom: '1rem', marginBottom: '1rem' }}>
-                      <label className="form-label" style={{ fontWeight: '700' }}>Upload Side Spotlight Photo (Only JPG)</label>
-                      <input 
-                        type="file" 
-                        accept=".jpg,.jpeg" 
-                        onChange={(e) => handleJpgUpload(e, (dataUrl) => setColWithImageImage(dataUrl))}
-                        style={{ fontSize: '0.75rem', marginTop: '0.5rem', display: 'block', width: '100%' }}
-                      />
-                      {colWithImageImage && (
-                        <div style={{ marginTop: '0.75rem' }}>
-                          <img src={colWithImageImage} alt="Spotlight image preview" style={{ width: '60px', height: '60px', objectFit: 'cover', borderRadius: '4px', border: '1px solid #cbd5e1', marginTop: '0.25rem' }} />
-                        </div>
-                      )}
-                    </div>
-                    <div className="form-group">
-                      <label className="form-label">Heading Title</label>
-                      <input type="text" className="form-input" value={colWithImageTitle} onChange={(e) => setColWithImageTitle(e.target.value)} />
-                    </div>
-                    <div className="form-group">
-                      <label className="form-label">Spotlight Collection Category</label>
-                      <select 
-                        className="form-input" 
-                        value={currentName(colWithImageCategory)} 
-                        onChange={(e) => setColWithImageCategory(e.target.value)}
-                        style={{ fontSize: '0.8rem' }}
-                      >
-                        {collectionOptions(currentName(colWithImageCategory))}
-                      </select>
-                    </div>
-                  </div>
-                )}
-
-                {/* Rich text editing form */}
-                {selectedSection === 'rich_text' && (
-                  <div>
-                    {renderVisibilityBanner('rich_text', 'Rich Text Details')}
-                    {renderSectionSizeControls('rich_text')}
-                    <div className="form-group">
-                      <label className="form-label">Rich Text Heading</label>
-                      <input type="text" className="form-input" value={richTextHeading} onChange={(e) => setRichTextHeading(e.target.value)} />
-                    </div>
-                    <div className="form-group">
-                      <label className="form-label">Body Paragraph Text</label>
-                      <textarea className="form-input" style={{ minHeight: '80px', fontFamily: 'inherit' }} value={richTextBody} onChange={(e) => setRichTextBody(e.target.value)}></textarea>
-                    </div>
-                  </div>
-                )}
-
-                {/* Featured Products Grid info */}
-                {selectedSection === 'featured_collection' && (
-                  <div>
-                    {renderVisibilityBanner('featured', 'Featured Products Grid')}
-                    {renderSectionSizeControls('featured')}
-                    <h4 style={{ fontSize: '0.85rem', fontWeight: '700', marginBottom: '0.5rem', color: '#1e293b' }}>Featured Grid Details</h4>
-                    <p style={{ fontSize: '0.75rem', color: '#64748b', lineHeight: '1.4' }}>
-                      Shows your top products grid automatically layout on the storefront main page.
-                    </p>
-                  </div>
-                )}
-
-                {/* Video showcase inputs */}
-                {selectedSection === 'video' && (
-                  <div>
-                    {renderVisibilityBanner('video', 'YouTube Video Showcase')}
-                    {renderSectionSizeControls('video')}
-                    <h4 style={{ fontSize: '0.85rem', fontWeight: '800', marginBottom: '0.5rem', color: '#1e293b' }}>YouTube Video Showcase</h4>
-                    <p style={{ fontSize: '0.75rem', color: '#64748b', marginBottom: '1.25rem' }}>
-                      Input the standard YouTube link or sharing format to display the patient care guides video player on the homepage.
-                    </p>
-                    <div className="form-group">
-                      <label className="form-label">YouTube Link Format</label>
-                      <input 
-                        type="text" 
-                        className="form-input" 
-                        placeholder="e.g. https://www.youtube.com/watch?v=68M_K93dC30"
-                        value={promoVideoUrl}
-                        onChange={(e) => setPromoVideoUrl(e.target.value)}
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {/* FAQ list manager */}
-                {selectedSection === 'faq' && (
-                  <div>
-                    {renderVisibilityBanner('faq', 'Frequently Asked Questions')}
-                    {renderSectionSizeControls('faq')}
-                    <form onSubmit={handleAddFaq} style={{ borderBottom: '1px solid #e2e8f0', paddingBottom: '1.25rem', marginBottom: '1.25rem' }}>
-                      <h4 style={{ fontSize: '0.85rem', fontWeight: '800', marginBottom: '0.75rem' }}>Create FAQ Item</h4>
-                      <div className="form-group">
-                        <label className="form-label">Question Text</label>
-                        <input type="text" className="form-input" required value={faqQ} onChange={(e) => setFaqQ(e.target.value)} />
-                      </div>
-                      <div className="form-group">
-                        <label className="form-label">Answer Description</label>
-                        <textarea className="form-input" style={{ minHeight: '60px', fontFamily: 'inherit' }} required value={faqAns} onChange={(e) => setFaqAns(e.target.value)}></textarea>
-                      </div>
-                      <button className="btn btn-primary" style={{ width: '100%' }}>Add FAQ</button>
-                    </form>
-
-                    <h4 style={{ fontSize: '0.85rem', fontWeight: '800', marginBottom: '0.75rem' }}>FAQs List ({faqs.length})</h4>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                      {faqs.map(item => (
-                        <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #f1f5f9', paddingBottom: '0.5rem' }}>
-                          <span style={{ fontSize: '0.75rem', fontWeight: '600', color: '#334155' }}>{item.question.substring(0, 30)}...</span>
-                          <button className="btn btn-ghost" style={{ padding: '2px', color: '#ef4444', border: 'none', background: 'transparent', cursor: 'pointer' }} onClick={() => deleteFAQ(item.id)}>
-                            <Trash size={14} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Blogs posts list manager */}
-                {selectedSection === 'blog' && (
-                  <div>
-                    {renderVisibilityBanner('blog', 'Caregiver Blog Posts')}
-                    {renderSectionSizeControls('blog')}
-                    <form onSubmit={handleAddBlog} style={{ borderBottom: '1px solid #e2e8f0', paddingBottom: '1.25rem', marginBottom: '1.25rem' }}>
-                      <h4 style={{ fontSize: '0.85rem', fontWeight: '800', marginBottom: '0.75rem' }}>Publish Article</h4>
-                      <div className="form-group">
-                        <label className="form-label">Article Title</label>
-                        <input type="text" className="form-input" required value={blogTitle} onChange={(e) => setBlogTitle(e.target.value)} />
-                      </div>
-                      <div className="form-group">
-                        <label className="form-label">Summary</label>
-                        <textarea className="form-input" style={{ minHeight: '60px', fontFamily: 'inherit' }} required value={blogSummary} onChange={(e) => setBlogSummary(e.target.value)}></textarea>
-                      </div>
-                      <button className="btn btn-primary" style={{ width: '100%' }}>Publish</button>
-                    </form>
-
-                    <h4 style={{ fontSize: '0.85rem', fontWeight: '800', marginBottom: '0.75rem' }}>Articles ({blogs.length})</h4>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                      {blogs.map(item => (
-                        <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #f1f5f9', paddingBottom: '0.5rem' }}>
-                          <span style={{ fontSize: '0.75rem', fontWeight: '600', color: '#334155' }}>{item.title.substring(0, 30)}...</span>
-                          <button className="btn btn-ghost" style={{ padding: '2px', color: '#ef4444', border: 'none', background: 'transparent', cursor: 'pointer' }} onClick={() => deleteBlog(item.id)}>
-                            <Trash size={14} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Footer inputs */}
-                {selectedSection === 'footer' && (
-                  <div>
-                    {renderVisibilityBanner('footer', 'Footer & Copyright Group')}
-                    {renderSectionSizeControls('footer')}
-                    
-                    <div className="form-group">
-                      <label className="form-label">Footer Description / About Copy</label>
-                      <textarea 
-                        className="form-input" 
-                        style={{ minHeight: '75px', fontFamily: 'inherit' }} 
-                        value={footerText} 
-                        onChange={(e) => setFooterText(e.target.value)}
-                        placeholder="Enter store description for the footer..."
-                      ></textarea>
-                    </div>
-
-                    <div className="form-group">
-                      <label className="form-label">Support Column Heading</label>
-                      <input 
-                        type="text" 
-                        className="form-input" 
-                        value={footerSupportTitle} 
-                        onChange={(e) => setFooterSupportTitle(e.target.value)}
-                        placeholder="e.g. Support Hub"
-                      />
-                    </div>
-
-                    <div className="form-group">
-                      <label className="form-label">Contact Column Heading</label>
-                      <input 
-                        type="text" 
-                        className="form-input" 
-                        value={footerContactTitle} 
-                        onChange={(e) => setFooterContactTitle(e.target.value)}
-                        placeholder="e.g. Contact Info"
-                      />
-                    </div>
-
-                    <div className="form-group">
-                      <label className="form-label">Company Address Line</label>
-                      <input 
-                        type="text" 
-                        className="form-input" 
-                        value={footerContactAddress} 
-                        onChange={(e) => setFooterContactAddress(e.target.value)}
-                        placeholder="e.g. AyuMedCare, Besant Nagar, Chennai, TN 600090"
-                      />
-                    </div>
-
-                    <div className="form-group">
-                      <label className="form-label">Helpline Phone Number</label>
-                      <input 
-                        type="text" 
-                        className="form-input" 
-                        value={footerContactPhone} 
-                        onChange={(e) => setFooterContactPhone(e.target.value)}
-                        placeholder="e.g. +91 93425 63200"
-                      />
-                    </div>
-
-                    <div className="form-group">
-                      <label className="form-label">Support Email Address</label>
-                      <input 
-                        type="text" 
-                        className="form-input" 
-                        value={footerContactEmail} 
-                        onChange={(e) => setFooterContactEmail(e.target.value)}
-                        placeholder="e.g. support@aeoncare.in"
-                      />
-                    </div>
-
-                    <div className="form-group">
-                      <label className="form-label">Copyright & Compliance Notice</label>
-                      <textarea 
-                        className="form-input" 
-                        style={{ minHeight: '65px', fontFamily: 'inherit' }} 
-                        value={footerCopyrightText} 
-                        onChange={(e) => setFooterCopyrightText(e.target.value)}
-                        placeholder="e.g. © 2026 AyuMedCare. All rights reserved."
-                      ></textarea>
-                    </div>
-                  </div>
-                )}
-
-              </div>
-
-              {/* Bottom Save Trigger */}
-              <div style={{ padding: '1rem', borderTop: '1px solid #e2e8f0', backgroundColor: '#f8fafc' }}>
-                <button 
-                  onClick={handleSaveAll}
-                  style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContext: 'center', justifyContent: 'center', gap: '0.5rem' }} 
-                  className="btn btn-primary"
-                >
-                  <Save size={16} /> {saving ? 'Saving…' : 'Save Changes'}
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* ================= SHOPIFY-STYLE ADD SECTION FLOATING POPOVER MENU ================= */}
-        {showAddMenu && (
-          <div 
-            ref={addMenuRef}
-            style={{
-              position: 'absolute',
-              top: '120px',
-              left: '350px',
-              width: '320px',
-              backgroundColor: '#ffffff',
-              borderRadius: '8px',
-              border: '1px solid #cbd5e1',
-              boxShadow: '0 8px 30px rgba(0,0,0,0.15)',
-              zIndex: 9999,
-              display: 'flex',
-              flexDirection: 'column',
-              maxHeight: '450px'
-            }}
-            className="animate-fade-in"
-          >
-            {/* Popover search header */}
-            <div style={{ padding: '0.75rem', borderBottom: '1px solid #f1f5f9', position: 'relative' }}>
-              <input 
-                type="text" 
-                className="form-input" 
-                placeholder="Search sections..." 
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                style={{ paddingLeft: '2rem', paddingRight: '1.5rem', fontSize: '0.8rem' }}
-              />
-              <Search size={14} style={{ position: 'absolute', left: '1.25rem', top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} />
-              {searchQuery && (
-                <button onClick={() => setSearchQuery('')} style={{ position: 'absolute', right: '1.25rem', top: '50%', transform: 'translateY(-50%)', border: 'none', background: 'transparent', cursor: 'pointer', color: '#94a3b8' }}>
-                  <X size={14} />
-                </button>
-              )}
-            </div>
-
-            {/* Sections / Apps Tabs */}
-            <div style={{ display: 'flex', borderBottom: '1px solid #f1f5f9', fontSize: '0.75rem', fontWeight: '700' }}>
-              <button 
-                onClick={() => setAddMenuTab('sections')}
-                style={{ flex: 1, padding: '0.5rem', border: 'none', cursor: 'pointer', backgroundColor: addMenuTab === 'sections' ? '#ffffff' : '#f8fafc', color: addMenuTab === 'sections' ? '#2563eb' : '#64748b', borderBottom: addMenuTab === 'sections' ? '2px solid #2563eb' : 'none' }}
-              >
-                Sections
-              </button>
-              <button 
-                onClick={() => setAddMenuTab('apps')}
-                style={{ flex: 1, padding: '0.5rem', border: 'none', cursor: 'pointer', backgroundColor: addMenuTab === 'apps' ? '#ffffff' : '#f8fafc', color: addMenuTab === 'apps' ? '#2563eb' : '#64748b', borderBottom: addMenuTab === 'apps' ? '2px solid #2563eb' : 'none' }}
-              >
-                Apps
-              </button>
-            </div>
-
-            {/* List options container */}
-            <div style={{ overflowY: 'auto', flex: 1, padding: '0.5rem 0' }}>
-              {addMenuTab === 'sections' ? (
-                <>
-                  {['Banners', 'Call to action', 'Collections', 'Content', 'Media', 'Products', 'Trust & social proof'].map(categoryName => {
-                    const categoryItems = filteredOptions.filter(o => o.category === categoryName);
-                    if (categoryItems.length === 0) return null;
-                    return (
-                      <div key={categoryName}>
-                        <div style={{ padding: '0.5rem 0.75rem 0.25rem', fontSize: '0.65rem', fontWeight: '800', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', borderTop: '1px solid #f1f5f9', marginTop: '0.25rem' }}>
-                          {categoryName}
-                        </div>
-                        {categoryItems.map(opt => (
-                          <div 
-                            key={opt.type} 
-                            onClick={() => handleAddSection(opt.type)}
-                            style={{ padding: '0.5rem 0.75rem', cursor: 'pointer', display: 'flex', gap: '0.5rem', transition: 'all 0.1s', borderRadius: '4px' }}
-                            className="card-hover"
-                          >
-                            <Layers size={15} style={{ color: '#2563eb', marginTop: '2px', flexShrink: 0 }} />
-                            <div>
-                              <div style={{ fontSize: '0.75rem', fontWeight: '700', color: '#1e293b' }}>{opt.name}</div>
-                              <div style={{ fontSize: '0.65rem', color: '#64748b', lineHeight: '1.3' }}>{opt.desc}</div>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    );
-                  })}
-
-                  {filteredOptions.length === 0 && (
-                    <div style={{ padding: '1rem', textAlign: 'center', fontSize: '0.75rem', color: '#64748b' }}>No matching sections found.</div>
-                  )}
-                </>
-              ) : (
-                <div style={{ padding: '2rem 1rem', textAlign: 'center' }}>
-                  <AppWindow size={32} style={{ color: '#94a3b8', margin: '0 auto 0.5rem' }} />
-                  <div style={{ fontSize: '0.75rem', fontWeight: '700', color: '#334155' }}>No Theme Apps Installed</div>
-                  <div style={{ fontSize: '0.65rem', color: '#64748b', marginTop: '4px' }}>Integrate custom widgets in your backend dashboard.</div>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Right Preview Pane (Direct Real Storefront Rendering in Editing Page) */}
-        {(() => {
-          const liveEditingLayout = {
-    homeSectionsAdded: true,
-            ...layout,
-            ...values,
-            isMobileViewport: viewportMode === 'mobile'
-          };
-
-          return (
-            <div style={{ flex: 1, backgroundColor: '#cbd5e1', overflowY: 'auto', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: viewportMode === 'mobile' ? '2rem' : '0' }}>
-              <div 
-                className={viewportMode === 'mobile' ? 'is-mobile-preview' : ''}
-                style={{
-                  width: viewportMode === 'desktop' ? '100%' : '375px',
-                  minHeight: viewportMode === 'desktop' ? '100%' : '667px',
-                  backgroundColor: '#ffffff',
-                  borderRadius: viewportMode === 'desktop' ? '0' : '32px',
-                  border: viewportMode === 'desktop' ? 'none' : '10px solid #1e293b',
-                  boxShadow: viewportMode === 'desktop' ? 'none' : '0 10px 30px rgba(0,0,0,0.15)',
-                  overflowY: 'auto',
-                  transition: 'all 0.3s ease-in-out',
-                  position: 'relative'
-                }}
-              >
-                <Navbar 
-                  activeTab="home" 
-                  setActiveTab={() => {}} 
-                  setViewMode={() => {}} 
-                  toggleCartOpen={() => {}} 
-                  layoutOverride={liveEditingLayout} 
-                />
-                <Home 
-                  setActiveTab={() => {}} 
-                  setSelectedProductId={() => {}} 
-                  layoutOverride={liveEditingLayout} 
-                  isMobileViewport={viewportMode === 'mobile'} 
-                />
-                {!liveEditingLayout?.hiddenSections?.includes('footer') && (
-                  <footer style={{ 
-                    backgroundColor: '#0f172a', 
-                    color: '#94a3b8', 
-                    padding: `${liveEditingLayout.sectionSizes?.footer?.paddingY !== undefined ? liveEditingLayout.sectionSizes.footer.paddingY : 48}px 1.5rem`, 
-                    borderTop: '1px solid hsl(var(--border))' 
-                  }}>
-                    <div style={{ 
-                      maxWidth: liveEditingLayout.sectionSizes?.footer?.isFullWidth ? '100%' : `${liveEditingLayout.sectionSizes?.footer?.width || 1280}px`, 
-                      margin: '0 auto', 
-                      display: 'grid', 
-                      gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', 
-                      gap: '2rem' 
-                    }}>
-                      <div>
-                        <h4 style={{ color: 'white', marginBottom: '1rem', fontSize: '1.2rem' }}>{liveEditingLayout?.logoText || storeSettings?.storeName || 'AyuMedCare'}</h4>
-                        <p style={{ fontSize: '0.85rem', lineHeight: '1.6' }}>{liveEditingLayout?.footerText || storeSettings?.slogan || 'Trusted home patient care support, mobility aids, clinical diagnostic devices sales and supply hub in Chennai.'}</p>
-                      </div>
-                      <div>
-                        <h4 style={{ color: 'white', marginBottom: '1rem', fontSize: '1rem' }}>{liveEditingLayout?.footerSupportTitle || 'Support Hub'}</h4>
-                        <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '0.5rem', fontSize: '0.85rem' }}>
-                          <li><a href="#tel" onClick={(e) => e.preventDefault()}>FAQ Helpdesk</a></li>
-                          <li><a href="#tel" onClick={(e) => e.preventDefault()}>Request Home Setup</a></li>
-                          <li><a href="#tel" onClick={(e) => e.preventDefault()}>Refund Policy</a></li>
-                          <li><a href="#tel" onClick={(e) => e.preventDefault()}>Terms & Conditions</a></li>
-                        </ul>
-                      </div>
-                      <div>
-                        <h4 style={{ color: 'white', marginBottom: '1rem', fontSize: '1rem' }}>{liveEditingLayout?.footerContactTitle || 'Contact Info'}</h4>
-                        <p style={{ fontSize: '0.85rem', lineHeight: '1.6', whitespace: 'pre-line' }}>
-                          {liveEditingLayout?.footerContactAddress || (storeSettings?.addressLine1 ? `${storeSettings.storeName}\n${storeSettings.addressLine1}, ${storeSettings.addressLine2 ? storeSettings.addressLine2 + ', ' : ''}${storeSettings.city}, ${storeSettings.state} - ${storeSettings.pincode}` : 'AyuMedCare, Besant Nagar, Chennai, TN 600090')}<br/>
-                          Helpline: {liveEditingLayout?.footerContactPhone || storeSettings?.storePhone || '+91 93425 63200'}<br/>
-                          Email: {liveEditingLayout?.footerContactEmail || storeSettings?.storeEmail || 'support@aeoncare.in'}
-                        </p>
-                      </div>
-                    </div>
-                    <div style={{ maxWidth: liveEditingLayout.sectionSizes?.footer?.isFullWidth ? '100%' : `${liveEditingLayout.sectionSizes?.footer?.width || 1280}px`, margin: '2rem auto 0', borderTop: '1px solid #1e293b', paddingTop: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', fontSize: '0.75rem' }}>
-                      <span>{liveEditingLayout?.footerCopyrightText || '© 2026 AyuMedCare. All rights reserved.'}</span>
-                    </div>
-                  </footer>
-                )}
-              </div>
-            </div>
-          );
-        })()}
-
-      </div>
-
     </div>
   );
 }

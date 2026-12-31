@@ -2,13 +2,14 @@ import React, { useContext, useRef, useState } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import { AppContext } from '../../context/AppContext';
 import { SERVICES, isChennaiPincode, serviceLead, serviceRequestErrors } from '../../services';
+import { siteValue } from '../../design';
 import ContactButtons from './ContactButtons';
 import Field from './Field';
 
 const EMPTY = { service: SERVICES[0].id, name: '', phone: '', pincode: '', details: '' };
 
 export default function Services() {
-  const { submitLead } = useContext(AppContext);
+  const { submitLead, layout } = useContext(AppContext);
   const [form, setForm] = useState(EMPTY);
   const [errors, setErrors] = useState({});
   const [status, setStatus] = useState('editing'); // editing | sending | sent | failed
@@ -58,9 +59,9 @@ export default function Services() {
   }
 
   return (
-    <div className="narrow-page">
-      <h1>Care services at home</h1>
-      <p className="help-lead">For homes in Chennai. Choose a service and we'll call you to arrange it.</p>
+    <div className="narrow-page" data-edit="services">
+      <h1>{siteValue(layout, 'servicesTitle')}</h1>
+      <p className="help-lead">{siteValue(layout, 'servicesText')}</p>
 
       <form ref={formRef} className="checkout-main" onSubmit={handleSubmit} noValidate>
         <fieldset>

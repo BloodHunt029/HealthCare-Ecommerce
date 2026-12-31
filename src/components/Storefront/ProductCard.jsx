@@ -4,12 +4,13 @@ import { AppContext } from '../../context/AppContext';
 import { productSlug } from '../../routing';
 import { categoryLabel, discountPercent, formatPrice } from '../../catalog';
 import { bulkPrices, canBackorder, hasOptions, isRental, maxQuantity, priceRange } from '../../cart';
+import { siteValue } from '../../design';
 import { rentQuestion, whatsappHref } from '../../contact';
 import { compareList, openCart, quickView, toggleCompare } from '../../deviceLists';
 import ProductPhoto from './ProductPhoto';
 
 export default function ProductCard({ product, onOpen }) {
-  const { cart, addToCart, showToast, storeSettings } = useContext(AppContext);
+  const { cart, addToCart, showToast, storeSettings, layout } = useContext(AppContext);
   const comparing = compareList.use().includes(String(product.id));
   const rental = isRental(product);
   const price = priceRange(product);
@@ -48,10 +49,10 @@ export default function ProductCard({ product, onOpen }) {
           {bulk && <span className="product-card-bulk">{formatPrice(bulk.off)} less each for {bulk.qty} or more</span>}
         </div>
       </a>
-      {!rental && (
+      {!rental && siteValue(layout, 'showQuickView') && (
         <button type="button" className="quick-view-button" aria-label={`Quick view: ${product.title}`} onClick={openQuick}><Eye size={16} aria-hidden="true" /> <span>Quick view</span></button>
       )}
-      {!rental && (
+      {!rental && siteValue(layout, 'showCompare') && (
         <button type="button" className={`compare-toggle${comparing ? ' on' : ''}`} aria-pressed={comparing} aria-label={`Compare ${product.title}`}
           onClick={() => { if (!toggleCompare(product.id)) showToast('You can compare 3 products. Remove one first.', 'info'); }}>
           {comparing ? <Check size={14} aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />} <span>Compare</span>

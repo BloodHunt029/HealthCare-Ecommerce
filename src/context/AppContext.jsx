@@ -223,6 +223,7 @@ export const AppProvider = ({ children }) => {
   isStaffRef.current = isStaff;
 
   const [storeSettings, setStoreSettings] = useState(() => withStoreName(stripSecrets(getStorage('aeon_settings', initialStoreSettings))));
+  const [layoutSettled, setLayoutSettled] = useState(!db); // the database has answered
   const [layout, setLayout] = useState(() => withStoreName(getStorage('aeon_layout', initialLayout)));
 
   const [cart, setCart] = useState(() => getStorage('aeon_cart', []));
@@ -381,6 +382,7 @@ export const AppProvider = ({ children }) => {
         }
       }, (err) => {
         console.warn(`Firestore snapshot sync error for ${key}:`, err);
+        if (key === 'aeon_layout') setLayoutSettled(true);
       });
       unsubscribes.push(unsub);
     };
@@ -392,7 +394,7 @@ export const AppProvider = ({ children }) => {
     syncDoc('aeon_settings', (cloudSettings) => {
       setStoreSettings(prev => ({ ...withStoreName(stripSecrets(cloudSettings)), ...pickSecrets(prev) }));
     }, initialStoreSettings);
-    syncDoc('aeon_layout', (cloudLayout) => setLayout(withStoreName(cloudLayout)), initialLayout);
+    syncDoc('aeon_layout', (cloudLayout) => { setLayout(withStoreName(cloudLayout)); setLayoutSettled(true); }, initialLayout);
 
     isInitialSyncDone.current = true;
 
@@ -1194,7 +1196,7 @@ export const AppProvider = ({ children }) => {
       faqs, setFaqs: setFaqsSaved, addFAQ, deleteFAQ,
       blogs, setBlogs: setBlogsSaved, addBlog, deleteBlog,
       storeSettings, setStoreSettings, updateStoreSettings,
-      layout, setLayout, updateLayout,
+      layout, layoutSettled, setLayout, updateLayout,
       cart, addToCart, removeFromCart, updateCartQty, clearCart,
       updateOrderShipping, logOrderMessage,
       leads, submitLead, updateLeadStatus,

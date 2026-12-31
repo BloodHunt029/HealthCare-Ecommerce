@@ -1,6 +1,7 @@
 import React, { useContext, useState } from 'react';
 import { ArrowLeft, ChevronDown, ChevronRight, Search } from 'lucide-react';
 import { AppContext } from '../../context/AppContext';
+import { siteValue } from '../../design';
 import ContactButtons from './ContactButtons';
 
 const LINKS = [
@@ -15,7 +16,7 @@ const articleDate = (date) => {
 };
 
 export default function HelpPage({ onNavigate }) {
-  const { faqs, blogs } = useContext(AppContext);
+  const { faqs, blogs, layout } = useContext(AppContext);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('All');
   const [articleId, setArticleId] = useState(null);
@@ -55,14 +56,14 @@ export default function HelpPage({ onNavigate }) {
   }
 
   return (
-    <div className="narrow-page">
-      <h1>How can we help?</h1>
+    <div className="narrow-page" data-edit="help">
+      <h1>{siteValue(layout, 'helpTitle')}</h1>
       <div className="help-search">
         <Search size={18} aria-hidden="true" />
         <input className="form-input" type="search" aria-label="Search help" placeholder="Search questions and articles" value={query} onChange={e => setQuery(e.target.value)} />
       </div>
 
-      {words.length === 0 && (
+      {words.length === 0 && siteValue(layout, 'helpLinks') && (
         <nav className="help-links" aria-label="Common tasks">
           {LINKS.map(([path, label]) => <a key={path} href={path} onClick={follow(path)}>{label} <ChevronRight size={18} aria-hidden="true" /></a>)}
         </nav>
@@ -72,7 +73,7 @@ export default function HelpPage({ onNavigate }) {
 
       {(questions.length > 0 || (words.length === 0 && categories.length > 1)) && (
         <section>
-          <h2>Common questions</h2>
+          <h2>{siteValue(layout, 'helpQuestionsTitle')}</h2>
           {categories.length > 2 && (
             <div className="help-categories">
               {categories.map(c => <button key={c} type="button" className={`filter-chip ${active === c ? 'selected' : ''}`} aria-pressed={active === c} onClick={() => setCategory(c)}>{c}</button>)}
@@ -89,7 +90,7 @@ export default function HelpPage({ onNavigate }) {
 
       {articles.length > 0 && (
         <section>
-          <h2>Guides</h2>
+          <h2>{siteValue(layout, 'helpGuidesTitle')}</h2>
           {articles.map(b => (
             <button key={b.id} type="button" className="help-guide" onClick={() => openArticle(b.id)}>
               <span><strong>{b.title}</strong><span>{b.summary}</span></span><ChevronRight size={18} aria-hidden="true" />

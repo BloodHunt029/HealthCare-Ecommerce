@@ -16,6 +16,8 @@ export function layoutFromSettings(before, after, layout) {
   }
   if (changed('slogan') && after.slogan) {
     change.heroTitle = after.slogan;
+    // A heading staff wrote themselves stays
+    if (layout.sectionContent?.hero?.title === before.slogan) change.sectionContent = { ...layout.sectionContent, hero: { ...layout.sectionContent.hero, title: after.slogan } };
     change.footerText = `${after.slogan} Premier home healthcare, clinical devices & medical equipment supply in ${after.city || 'Chennai'}.`;
   }
   if (ADDRESS_FIELDS.some(changed)) {
